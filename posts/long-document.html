@@ -63,7 +63,7 @@ nanoserve demo
 <pre><code class="language-bash">nanoserve serve HuggingFaceTB/SmolLM2-360M-Instruct --trace
 </code></pre>
 <p>Pauses are not the only thing it shows. All eight people had the same system prompt, so from the second one on, 128 of their 150 to 160 tokens came straight from the prefix cache. When the cache is full, the request that joined last is thrown out, and when it returns, only the part that is no longer cached is computed again. With speculative decoding you see how many guesses were right in each step.</p>
-<p>The engine is 1,440 lines of PyTorch, enough for an afternoon of reading. With greedy decoding it gives the same tokens as Hugging Face <code>transformers</code>.</p>
+<p>The engine is 1,440 lines of PyTorch, enough for an afternoon of reading. In full precision, greedy decoding gives the same tokens as Hugging Face <code>transformers</code>.</p>
 <h2>What it isn&rsquo;t</h2>
 <p>It is no server for production. There is no quantisation and no support for several GPUs, and on a GPU vLLM and SGLang are far faster. The numbers above are from a very small model on a laptop CPU, and yours will be different.</p>
 <p>There are other good small engines. nano-vllm is the one to read if you want a fast one, tiny-llm is a course in which you write your own, and infviz shows more than nanoserve does.</p>
