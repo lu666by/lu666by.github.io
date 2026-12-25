@@ -1,0 +1,1457 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy"
+      content="default-src 'none'; img-src data:; script-src 'unsafe-inline'; style-src 'unsafe-inline'">
+<link rel="icon" href="data:,">
+<title>What an LLM server does in every step: a guided replay</title>
+<meta name="description" content="Twelve requests, one small engine, every decision with its reason. Click through it.">
+<link rel="canonical" href="https://lu666by.github.io/nanoserve/">
+<meta property="og:type" content="website">
+<meta property="og:title" content="What an LLM server does in every step: a guided replay">
+<meta property="og:description" content="Twelve requests, one small engine, every decision with its reason. Click through it.">
+<meta property="og:url" content="https://lu666by.github.io/nanoserve/">
+<meta property="og:image" content="https://lu666by.github.io/assets/nanoserve-social.png">
+<meta name="twitter:card" content="summary_large_image">
+<style>
+:root {
+  color-scheme: light dark;
+  --page: #f9f9f9; --surface: #ffffff; --ink: #191919; --dim: #666666;
+  --grid: #ececec; --axis: #c2c2c2; --border: rgba(11, 11, 11, .1); --band: rgba(11, 11, 11, .09);
+  --prompt: #f47230; --cache: #00b894; --token: #257de0; --wasted: #84b9f3; --lost: #dc3c3d;
+  --wait: #b4b4b4; --used: #a9a9a9; --shared: #4f4f4f; --pick: #6a4ce2;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --page: #0b0b0b; --surface: #191919; --ink: #efefef; --dim: #9c9c9c;
+    --grid: #292929; --axis: #474747; --border: rgba(255, 255, 255, .1); --band: rgba(255, 255, 255, .13);
+    --prompt: #e76624; --cache: #00a888; --token: #338ced; --wasted: #1b64be; --lost: #dc3c3d;
+    --wait: #5e5e5e; --used: #636363; --shared: #c4c4c4; --pick: #9887ef;
+  }
+}
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--page); color: var(--ink);
+  font: 14px/1.5 system-ui, -apple-system, "Segoe UI", "Microsoft YaHei", sans-serif; }
+.wrap { max-width: 1440px; margin: 0 auto; padding: 20px 24px 56px; }
+h1, h2, h3, p, dl, dd, ul { margin: 0; padding: 0; }
+h1 { font-size: 20px; font-weight: 600; letter-spacing: -.01em; }
+h2 { font-size: 14px; font-weight: 600; }
+button, select { font: inherit; color: inherit; background: var(--surface); border: 1px solid var(--border);
+  border-radius: 6px; height: 30px; padding: 0 9px; cursor: pointer; }
+button { white-space: nowrap; }
+button:hover, select:hover { border-color: var(--axis); }
+button[aria-pressed=true] { background: var(--ink); color: var(--surface); }
+:focus-visible { outline: 2px solid var(--token); outline-offset: 1px; }
+.dim { color: var(--dim); }
+
+header { display: flex; justify-content: space-between; align-items: flex-start; gap: 16px; }
+header p { color: var(--dim); }
+#figures { display: grid; grid-template-columns: repeat(auto-fit, minmax(120px, 1fr)); gap: 10px 18px;
+  margin: 16px 0 18px; }
+#figures dt { color: var(--dim); font-size: 13px; }
+#figures dd { font-size: 21px; font-weight: 600; line-height: 1.3; letter-spacing: -.01em; }
+#figures dd > * { display: block; color: var(--dim); font-size: 12px; font-weight: 400; letter-spacing: 0; }
+#figures button { height: auto; padding: 0; border: 0; background: none; text-align: left;
+  text-decoration: underline; text-decoration-color: var(--axis); text-underline-offset: 3px; }
+#figures button:hover { color: var(--ink); }
+
+main { display: grid; grid-template-columns: minmax(0, 1fr) 350px; gap: 16px; align-items: start; }
+.card { background: var(--surface); border: 1px solid var(--border); border-radius: 10px; padding: 14px 16px; }
+.bar { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.bar input { flex: 1 1 80px; min-width: 0; accent-color: var(--ink); }
+.bar button { display: inline-flex; align-items: center; justify-content: center; min-width: 32px; }
+.bar svg { width: 14px; height: 14px; fill: currentColor; }
+.bar .gap { width: 6px; }
+.pair { display: inline-flex; }
+.pair button { border-radius: 0; margin-left: -1px; }
+.pair button:first-child { border-radius: 6px 0 0 6px; margin-left: 0; }
+.pair button:last-child { border-radius: 0 6px 6px 0; }
+.head { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: baseline; gap: 2px 16px;
+  margin: 16px 0 6px; }
+.keys { display: flex; flex-wrap: wrap; gap: 0 14px; color: var(--dim); font-size: 12px; }
+.keys span { display: inline-flex; align-items: center; gap: 5px; }
+.keys i { width: 10px; height: 10px; border-radius: 2px; }
+.keys i.line { height: 2px; width: 12px; }
+.keys i.open { border: 1px solid var(--axis); }
+.plot { position: relative; }
+.plot canvas { position: relative; display: block; width: 100%; }
+.plot .band { position: absolute; top: 0; bottom: 0; background: var(--band); border-radius: 2px; }
+.plot .band.hover { background: none; border-left: 1px solid var(--axis); }
+.plot .veil { position: absolute; top: 0; bottom: 0; right: 0; background: var(--surface); opacity: .82; }
+#roll { overflow-y: auto; max-height: 460px; }
+
+#now { position: sticky; top: 12px; }
+#now .title { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: baseline; }
+#now .title h2 { font-size: 18px; letter-spacing: -.01em; }
+#lead { min-height: 42px; margin-top: 2px; }
+#map { margin-top: 4px; }
+#map canvas { display: block; width: 100%; }
+#says { list-style: none; margin-top: 12px; }
+#says li { position: relative; padding: 0 0 7px 13px; }
+#says li::before { content: ""; position: absolute; left: 0; top: 5px; width: 3px; height: 12px; border-radius: 2px;
+  background: var(--mark, var(--axis)); }
+.name { all: unset; font-weight: 600; cursor: pointer; border-radius: 3px; }
+.name:hover, .name.on { color: var(--pick); }
+.name:focus-visible { outline: 2px solid var(--token); }
+
+section.card { margin-top: 16px; }
+.scroll { overflow: auto; max-height: 420px; margin-top: 8px; }
+table { border-collapse: collapse; width: 100%; font-variant-numeric: tabular-nums; white-space: nowrap; }
+th { position: sticky; top: 0; background: var(--surface); color: var(--dim); font-weight: 400; font-size: 12px; }
+th, td { text-align: right; padding: 5px 8px; border-bottom: 1px solid var(--grid); }
+th:first-child, td:first-child { text-align: left; padding-left: 0; }
+tbody tr { cursor: pointer; }
+tbody tr:hover, tbody tr.on { background: var(--band); }
+#words { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 12px 32px; margin-top: 8px; }
+#words dt { font-weight: 600; }
+#words dd { color: var(--dim); }
+#tip { position: fixed; z-index: 9; max-width: 300px; padding: 7px 10px; pointer-events: none; font-size: 13px;
+  line-height: 1.45; background: var(--surface); border: 1px solid var(--axis); border-radius: 7px;
+  box-shadow: 0 4px 16px rgba(0, 0, 0, .14); }
+#tip p + p { color: var(--dim); }
+[hidden] { display: none !important; }
+
+@media (max-width: 1080px) {
+  main { grid-template-columns: minmax(0, 1fr); }
+  #now { position: static; display: grid; grid-template-columns: minmax(0, 1fr) 300px; column-gap: 24px;
+    grid-template-rows: auto auto 1fr; }
+  #now .map { grid-column: 2; grid-row: 1 / 4; }
+}
+@media (max-width: 640px) {
+  .wrap { padding: 14px 10px 40px; }
+  .card { padding: 12px 10px; }
+  #figures { grid-template-columns: repeat(2, 1fr); }
+  #now { display: block; }
+}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <div><h1 id="title"></h1><p id="about"></p></div>
+    <button id="lang"></button>
+  </header>
+  <dl id="figures"></dl>
+  <main>
+    <div class="card" id="charts">
+      <div class="bar" id="bar">
+        <button id="first"><svg viewBox="0 0 16 16"><path d="M2 2h2v12H2zM14 2v12L5 8z"/></svg></button>
+        <button id="prev"><svg viewBox="0 0 16 16"><path d="M12 2v12L3 8z"/></svg></button>
+        <button id="play"><svg viewBox="0 0 16 16"><path d="M3 2v12l11-6z"/></svg></button>
+        <button id="next"><svg viewBox="0 0 16 16"><path d="M4 2v12l9-6z"/></svg></button>
+        <button id="last"><svg viewBox="0 0 16 16"><path d="M12 2h2v12h-2zM2 2v12l9-6z"/></svg></button>
+        <input type="range" id="slider" min="0" step="1">
+        <select id="speed"></select>
+        <span class="gap"></span>
+        <span class="pair" role="group"><button id="by-step"></button><button id="by-time"></button></span>
+        <span class="pair" role="group"><button id="out">−</button><button id="in">+</button><button id="all"></button></span>
+      </div>
+      <div class="head"><h2 id="load-title"></h2><div class="keys" id="load-keys"></div></div>
+      <div class="plot" id="load"><i class="band"></i><i class="band hover" hidden></i><canvas role="img"></canvas><i class="veil" hidden></i></div>
+      <div class="head"><h2 id="roll-title"></h2><div class="keys" id="roll-keys"></div></div>
+      <div class="plot" id="roll"><i class="band"></i><i class="band hover" hidden></i><canvas role="img"></canvas><i class="veil" hidden></i></div>
+      <div class="head"><h2 id="cache-title"></h2><div class="keys" id="cache-keys"></div></div>
+      <div class="plot" id="cache"><i class="band"></i><i class="band hover" hidden></i><canvas role="img"></canvas><i class="veil" hidden></i></div>
+    </div>
+    <div class="card" id="now">
+      <div class="title"><h2 id="step"></h2><span class="dim" id="when"></span></div>
+      <p id="lead"></p>
+      <div class="map">
+        <div class="head"><h2 id="map-title"></h2></div>
+        <div id="map"><canvas role="img"></canvas></div>
+        <div class="keys" id="map-keys" style="margin-top: 6px"></div>
+      </div>
+      <ul id="says"></ul>
+    </div>
+  </main>
+  <section class="card"><h2 id="table-title"></h2><div class="scroll"><table id="table"></table></div></section>
+  <section class="card"><h2 id="words-title"></h2><dl id="words"></dl></section>
+</div>
+<div id="tip" hidden></div>
+<script id="trace" type="application/json">{"format":"nanoserve-trace",
+"version":1,
+"title":"nanoserve demo: a tiny model with random weights",
+"engine":{"nanoserve":"0.3.0","model_type":"llama","num_layers":2,"hidden_size":64,"device":"cpu","dtype":"float32","block_size":16,"num_blocks":41,"max_num_seqs":5,"max_num_batched_tokens":80,"max_model_len":656,"num_speculative_tokens":3,"enable_prefix_caching":true},
+"dropped":0,
+"requests":[
+{"n":0,"id":"chat-1","prompt":110,"output":60,"arrival":0.004372,"cached":0,"first":0.022174,"finish":0.360071,"reason":"length"},
+{"n":1,"id":"chat-2","prompt":118,"output":40,"arrival":0.004453,"cached":96,"first":0.022202,"finish":0.23695,"reason":"length"},
+{"n":2,"id":"report-1","prompt":330,"output":44,"arrival":0.040454,"cached":0,"first":0.124341,"finish":0.360103,"reason":"length"},
+{"n":3,"id":"chat-3","prompt":105,"output":70,"arrival":0.104641,"cached":96,"first":0.12435,"finish":0.491754,"reason":"length"},
+{"n":4,"id":"chat-4","prompt":126,"output":48,"arrival":0.161853,"cached":96,"first":0.180141,"preempted":1,"finish":0.475773,"reason":"length"},
+{"n":5,"id":"code-1","prompt":150,"output":72,"arrival":0.225967,"cached":0,"first":0.405019,"finish":0.750668,"reason":"length"},
+{"n":6,"id":"chat-5","prompt":113,"output":56,"arrival":0.279644,"cached":96,"first":0.405027,"finish":0.743243,"reason":"length"},
+{"n":7,"id":"chat-6","prompt":121,"output":64,"arrival":0.309807,"cached":96,"first":0.418863,"finish":0.7507,"reason":"length"},
+{"n":8,"id":"code-2","prompt":120,"output":60,"arrival":0.405142,"cached":0,"first":0.50649,"preempted":1,"finish":0.852581,"reason":"length"},
+{"n":9,"id":"chat-7","prompt":108,"output":44,"arrival":0.543417,"cached":96,"first":0.558032,"preempted":1,"finish":0.832918,"reason":"length"},
+{"n":10,"id":"chat-8","prompt":136,"output":40,"arrival":0.652095,"cached":96,"first":0.76471,"finish":0.92394,"reason":"length"},
+{"n":11,"id":"report-2","prompt":240,"output":36,"arrival":0.724333,"cached":0,"first":0.819402,"finish":0.947157,"reason":"length"}
+],
+"before":{"cached":[],"tables":[]},
+"steps":[
+{"t":0.004478,"dt":0.010282,"arrived":[0,1],"run":1,"wait":1,"held":[1,"budget"],"work":[[0,0,80,0,0,0,"budget"]],"took":[[0,0,1,2,3,4]],"admitted":[0]},
+{"t":0.014801,"dt":0.007415,"run":2,"work":[[0,80,30],[1,96,22]],"took":[[0,5,6],[1,0,1,2,3,4,5,7,8]],"admitted":[1]},
+{"t":0.022258,"dt":0.00865,"run":2,"work":[[0,110,4,1,3],[1,118,4,4,3,3]],"took":[[0,9]]},
+{"t":0.030943,"dt":0.009364,"run":2,"work":[[0,111,4,4,3,3],[1,122,4,4,3,3]]},
+{"t":0.040471,"dt":0.014278,"arrived":[2],"run":3,"work":[[0,115,4,1,3],[1,126,4,1,3],[2,0,72,0,0,0,"budget"]],"took":[[1,10],[2,11,12,13,14,15]],"admitted":[2]},
+{"t":0.054805,"dt":0.015309,"run":3,"work":[[0,116,4,1,3],[1,127,4,4,3,3],[2,72,72,0,0,0,"budget"]],"took":[[2,16,17,18,19]]},
+{"t":0.070153,"dt":0.016644,"run":3,"work":[[0,117,4,2,3,1],[1,131,4,1,3],[2,144,72,0,0,0,"budget"]],"took":[[2,20,21,22,23,24]]},
+{"t":0.086837,"dt":0.017656,"run":3,"work":[[0,119,4,4,3,3],[1,132,4,2,3,1],[2,216,72,0,0,0,"budget"]],"took":[[2,25,26,27,28]]},
+{"t":0.104661,"dt":0.019696,"arrived":[3],"run":4,"work":[[0,123,4,4,3,3],[1,134,4,2,3,1],[2,288,42],[3,96,9]],"took":[[2,29,30,31],[3,0,1,2,3,4,5,32]],"admitted":[3]},
+{"t":0.124398,"dt":0.012918,"run":4,"work":[[0,127,4,4,3,3],[1,136,4,2,3,1],[2,330,4,1,3],[3,105,4,4,3,3]],"took":[[0,33]]},
+{"t":0.137357,"dt":0.013004,"run":4,"work":[[0,131,4,2,3,1],[1,138,4,2,3,1],[2,331,4,3,3,2],[3,109,4,3,3,2]],"took":[[3,34]]},
+{"t":0.150399,"dt":0.011358,"run":4,"work":[[0,133,4,4,3,3],[1,140,4,2,3,1],[2,334,4,4,3,3],[3,112,4,4,3,3]],"took":[[2,35]]},
+{"t":0.161867,"dt":0.018282,"arrived":[4],"run":5,"work":[[0,137,4,4,3,3],[1,142,4,2,3,1],[2,338,4,4,3,3],[3,116,4,4,3,3],[4,96,30]],"took":[[1,36],[4,0,1,2,3,4,5,37,38]],"admitted":[4]},
+{"t":0.180191,"dt":0.015607,"run":5,"work":[[0,141,4,1,3],[1,144,4,4,3,3],[2,342,4,4,3,3],[3,120,4,3,3,2],[4,126,4,3,3,2]],"took":[[0,39],[4,40]]},
+{"t":0.195839,"dt":0.015761,"run":5,"work":[[0,142,4,4,3,3],[1,148,4,4,3,3],[2,346,4,1,3],[3,123,4,2,3,1],[4,129,4,2,3,1]]},
+{"t":0.211642,"dt":0.014204,"run":5,"work":[[0,146,4,1,3],[1,152,4,4,3,3],[2,347,4,4,3,3],[3,125,1,1,0,0,"blocks"],[4,131,4,4,3,3]]},
+{"t":0.225982,"dt":0.011029,"arrived":[5],"run":5,"wait":1,"held":[5,"seqs"],"work":[[0,147,4,4,3,3],[1,156,1,1,0,0,"length"],[2,351,1,1,0,0,"blocks"],[3,126,1,1,0,0,"blocks"],[4,135,4,4,3,3]],"done":[[1,36]]},
+{"t":0.237069,"dt":0.01286,"run":4,"wait":1,"held":[5,"blocks"],"work":[[0,151,4,2,3,1],[2,352,4,1,3],[3,127,4,1,3],[4,139,4,1,3]],"took":[[2,36],[3,10]],"evicted":[10]},
+{"t":0.24997,"dt":0.01174,"run":4,"wait":1,"held":[5,"blocks"],"work":[[0,153,4,1,3],[2,353,4,4,3,3],[3,128,4,1,3],[4,140,4,1,3]]},
+{"t":0.261751,"dt":0.017767,"run":4,"wait":1,"held":[5,"blocks"],"work":[[0,154,4,1,3],[2,357,4,2,3,1],[3,129,4,2,3,1],[4,141,4,4,3,3]],"took":[[4,8]],"evicted":[8]},
+{"t":0.279663,"dt":0.015913,"arrived":[6],"run":4,"wait":2,"held":[5,"blocks"],"work":[[0,155,4,4,3,3],[2,359,4,4,3,3],[3,131,4,4,3,3],[4,145,4,3,3,2]]},
+{"t":0.295616,"dt":0.014093,"run":4,"wait":2,"held":[5,"blocks"],"work":[[0,159,4,2,3,1],[2,363,4,4,3,3],[3,135,4,2,3,1],[4,148,4,4,3,3]],"took":[[0,7]],"evicted":[7]},
+{"t":0.309822,"dt":0.011172,"arrived":[7],"run":4,"wait":3,"held":[5,"blocks"],"work":[[0,161,4,2,3,1],[2,367,1,1,0,0,"blocks"],[3,137,4,1,3],[4,152,4,4,3,3]]},
+{"t":0.321038,"dt":0.00927,"run":3,"wait":4,"held":[4,"preemption"],"work":[[0,163,4,1,3],[2,368,1,1,0,0,"blocks"],[3,138,4,4,3,3]],"took":[[2,8]],"preempted":[[4,2]]},
+{"t":0.330351,"dt":0.011072,"run":3,"wait":4,"held":[4,"blocks"],"work":[[0,164,4,1,3],[2,369,4,2,3,1],[3,142,4,4,3,3]],"took":[[3,40]],"evicted":[40]},
+{"t":0.341463,"dt":0.010067,"run":3,"wait":4,"held":[4,"blocks"],"work":[[0,165,4,2,3,1],[2,371,2,1,1,0,"length"],[3,146,4,4,3,3]]},
+{"t":0.351573,"dt":0.008558,"run":3,"wait":4,"held":[4,"blocks"],"work":[[0,167,2,2,1,1,"length"],[2,372,1,1,0,0,"length"],[3,150,4,4,3,3]],"done":[[0,7],[2,8]]},
+{"t":0.360183,"dt":0.012494,"run":3,"wait":2,"held":[6,"budget"],"work":[[3,154,4,4,3,3],[4,128,29],[5,0,47,0,0,0,"budget"]],"took":[[4,0,1,2,3,4,5,37,38,8,7],[5,39,33,9]],"evicted":[39,33,9],"admitted":[4,5]},
+{"t":0.372719,"dt":0.014925,"run":3,"wait":2,"held":[6,"budget"],"work":[[3,158,4,1,3],[4,157,4,1,3],[5,47,72,0,0,0,"budget"]],"took":[[3,6],[4,36],[5,35,31,30,29,28]],"evicted":[6,36,35,31,30,29,28]},
+{"t":0.387687,"dt":0.017351,"run":5,"work":[[3,159,4,1,3],[4,158,4,1,3],[5,119,31],[6,96,17],[7,96,24,0,0,0,"budget"]],"took":[[5,27,26],[6,0,1,2,3,4,5,25,24],[7,0,1,2,3,4,5,23,22]],"evicted":[27,26,25,24,23,22],"admitted":[6,7]},
+{"t":0.405156,"dt":0.013717,"arrived":[8],"run":5,"wait":1,"held":[8,"seqs"],"work":[[3,160,4,2,3,1],[4,159,4,4,3,3],[5,150,4,1,3],[6,113,4,3,3,2],[7,120,4,2,3,1]]},
+{"t":0.418918,"dt":0.01485,"run":5,"wait":1,"held":[8,"seqs"],"work":[[3,162,4,3,3,2],[4,163,4,1,3],[5,151,4,4,3,3],[6,116,4,1,3],[7,122,4,2,3,1]]},
+{"t":0.433811,"dt":0.015287,"run":5,"wait":1,"held":[8,"seqs"],"work":[[3,165,4,2,3,1],[4,164,4,3,3,2],[5,155,4,1,3],[6,117,4,1,3],[7,124,4,4,3,3]]},
+{"t":0.449143,"dt":0.013173,"run":5,"wait":1,"held":[8,"seqs"],"work":[[3,167,4,4,3,3],[4,167,4,2,3,1],[5,156,4,3,3,2],[6,118,4,4,3,3],[7,128,4,1,3]],"took":[[7,21]],"evicted":[21]},
+{"t":0.462359,"dt":0.013452,"run":5,"wait":1,"held":[8,"seqs"],"work":[[3,171,3,2,2,1,"length"],[4,169,4,4,3,3],[5,159,4,2,3,1],[6,122,4,4,3,3],[7,129,4,4,3,3]],"took":[[5,20]],"evicted":[20],"done":[[4,36]]},
+{"t":0.475863,"dt":0.015961,"run":5,"work":[[3,173,1,1,0,0,"length"],[5,161,4,4,3,3],[6,126,4,3,3,2],[7,133,4,2,3,1],[8,0,67,0,0,0,"budget"]],"took":[[6,36],[8,19,18,17,16,15]],"evicted":[19,18,17,16,15],"admitted":[8],"done":[[3,6]]},
+{"t":0.491876,"dt":0.014624,"run":4,"work":[[5,165,4,2,3,1],[6,129,4,2,3,1],[7,135,4,2,3,1],[8,67,53]],"took":[[8,6,14,13]],"evicted":[14,13]},
+{"t":0.506541,"dt":0.011575,"run":4,"work":[[5,167,4,4,3,3],[6,131,4,2,3,1],[7,137,4,4,3,3],[8,120,4,2,3,1]]},
+{"t":0.518154,"dt":0.012591,"run":4,"work":[[5,171,4,4,3,3],[6,133,4,1,3],[7,141,4,3,3,2],[8,122,4,4,3,3]],"took":[[7,12]],"evicted":[12]},
+{"t":0.530785,"dt":0.012535,"run":4,"work":[[5,175,4,4,3,3],[6,134,4,1,3],[7,144,4,2,3,1],[8,126,4,4,3,3]],"took":[[5,11],[8,7]],"evicted":[11,7]},
+{"t":0.543432,"dt":0.014609,"arrived":[9],"run":5,"work":[[5,179,4,1,3],[6,135,4,1,3],[7,146,4,1,3],[8,130,4,2,3,1],[9,96,12]],"took":[[9,0,1,2,3,4,5,8]],"evicted":[8],"admitted":[9]},
+{"t":0.558086,"dt":0.012975,"run":5,"work":[[5,180,4,1,3],[6,136,4,2,3,1],[7,147,4,4,3,3],[8,132,4,2,3,1],[9,108,4,4,3,3]]},
+{"t":0.571103,"dt":0.01351,"run":5,"work":[[5,181,4,3,3,2],[6,138,4,2,3,1],[7,151,4,4,3,3],[8,134,4,2,3,1],[9,112,4,1,3]],"took":[[9,38]],"evicted":[38]},
+{"t":0.584655,"dt":0.012592,"run":5,"work":[[5,184,4,4,3,3],[6,140,4,4,3,3],[7,155,4,1,3],[8,136,4,4,3,3],[9,113,4,2,3,1]]},
+{"t":0.597291,"dt":0.013481,"run":5,"work":[[5,188,4,2,3,1],[6,144,4,2,3,1],[7,156,4,4,3,3],[8,140,4,2,3,1],[9,115,4,4,3,3]],"took":[[6,37]],"evicted":[37]},
+{"t":0.610813,"dt":0.014117,"run":5,"work":[[5,190,4,3,3,2],[6,146,4,2,3,1],[7,160,4,2,3,1],[8,142,4,3,3,2],[9,119,4,4,3,3]],"took":[[5,40],[7,10],[8,34]],"evicted":[40,10,34]},
+{"t":0.624974,"dt":0.012946,"run":5,"work":[[5,193,4,4,3,3],[6,148,4,1,3],[7,162,4,4,3,3],[8,145,4,1,3],[9,123,4,2,3,1]]},
+{"t":0.637962,"dt":0.01403,"run":5,"work":[[5,197,4,1,3],[6,149,4,1,3],[7,166,4,1,3],[8,146,4,2,3,1],[9,125,4,2,3,1]],"took":[[9,32]],"evicted":[32]},
+{"t":0.652109,"dt":0.012705,"arrived":[10],"run":5,"wait":1,"held":[10,"seqs"],"work":[[5,198,4,4,3,3],[6,150,4,2,3,1],[7,167,4,1,3],[8,148,4,4,3,3],[9,127,4,1,3]]},
+{"t":0.664859,"dt":0.015086,"run":5,"wait":1,"held":[10,"seqs"],"work":[[5,202,4,4,3,3],[6,152,4,4,3,3],[7,168,4,2,3,1],[8,152,4,4,3,3],[9,128,4,3,3,2]]},
+{"t":0.679987,"dt":0.013122,"run":5,"wait":1,"held":[10,"seqs"],"work":[[5,206,1,1,0,0,"blocks"],[6,156,4,4,3,3],[7,170,4,2,3,1],[8,156,4,4,3,3],[9,131,4,3,3,2]]},
+{"t":0.693154,"dt":0.010665,"run":4,"wait":2,"held":[9,"preemption"],"work":[[5,207,1,1,0,0,"blocks"],[6,160,1,1,0,0,"blocks"],[7,172,4,4,3,3],[8,160,4,1,3]],"took":[[6,32],[8,38]],"evicted":[38],"preempted":[[9,6]]},
+{"t":0.703866,"dt":0.009485,"run":3,"wait":3,"held":[8,"preemption"],"work":[[5,208,4,4,3,3],[6,161,4,4,3,3],[7,176,1,1,0,0,"blocks"]],"took":[[5,8],[7,38]],"evicted":[8],"preempted":[[8,7]]},
+{"t":0.713394,"dt":0.010815,"run":3,"wait":3,"held":[8,"blocks"],"work":[[5,212,4,2,3,1],[6,165,3,1,2,0,"length"],[7,177,4,1,3]]},
+{"t":0.724349,"dt":0.009283,"arrived":[11],"run":3,"wait":4,"held":[8,"blocks"],"work":[[5,214,4,2,3,1],[6,166,2,1,1,0,"length"],[7,178,4,4,3,3]]},
+{"t":0.733678,"dt":0.009592,"run":3,"wait":4,"held":[8,"blocks"],"work":[[5,216,4,4,3,3],[6,167,1,1,0,0,"length"],[7,182,2,1,1,0,"length"]],"done":[[6,32]]},
+{"t":0.743321,"dt":0.007403,"run":4,"wait":2,"held":[10,"blocks"],"work":[[5,220,1,1,0,0,"length"],[7,183,1,1,0,0,"length"],[8,160,2],[9,96,39]],"took":[[8,19,18,17,16,15,6,14,13,7,34,32],[9,0,1,2,3,4,5,37,36,24]],"evicted":[37,36,24],"admitted":[8,9],"done":[[5,8],[7,38]]},
+{"t":0.750778,"dt":0.013944,"run":4,"work":[[8,162,4,1,3],[9,135,4,2,3,1],[10,96,40],[11,0,32,0,0,0,"budget"]],"took":[[10,0,1,2,3,4,5,38,8,25],[11,40,11]],"evicted":[25,40,11],"admitted":[10,11]},
+{"t":0.764767,"dt":0.013378,"run":4,"work":[[8,163,4,2,3,1],[9,137,4,1,3],[10,136,4,3,3,2],[11,32,68,0,0,0,"budget"]],"took":[[11,20,26,27,28,29]],"evicted":[20,26,27,28,29]},
+{"t":0.778189,"dt":0.013551,"run":4,"work":[[8,165,4,2,3,1],[9,138,4,3,3,2],[10,139,4,4,3,3],[11,100,68,0,0,0,"budget"]],"took":[[11,30,31,35,9]],"evicted":[30,31,35,9]},
+{"t":0.791782,"dt":0.014499,"run":4,"work":[[8,167,4,1,3],[9,141,4,4,3,3],[10,143,4,4,3,3],[11,168,68,0,0,0,"budget"]],"took":[[9,33],[10,39],[11,10,12,21,22]],"evicted":[33,39,10,12,21,22]},
+{"t":0.806325,"dt":0.013088,"run":4,"work":[[8,168,4,4,3,3],[9,145,4,4,3,3],[10,147,4,4,3,3],[11,236,4]]},
+{"t":0.819453,"dt":0.013519,"run":4,"work":[[8,172,4,4,3,3],[9,149,2,2,1,1,"length"],[10,151,4,1,3],[11,240,4,1,3]],"took":[[11,23]],"evicted":[23],"done":[[9,33]]},
+{"t":0.833051,"dt":0.010904,"run":3,"work":[[8,176,3,2,2,1,"length"],[10,152,4,1,3],[11,241,4,1,3]],"took":[[8,33]]},
+{"t":0.843997,"dt":0.008631,"run":3,"work":[[8,178,1,1,0,0,"length"],[10,153,4,1,3],[11,242,4,4,3,3]],"done":[[8,33]]},
+{"t":0.852673,"dt":0.009148,"run":2,"work":[[10,154,4,3,3,2],[11,246,4,4,3,3]]},
+{"t":0.861857,"dt":0.009144,"run":2,"work":[[10,157,4,1,3],[11,250,4,4,3,3]],"took":[[10,33]]},
+{"t":0.871038,"dt":0.009024,"run":2,"work":[[10,158,4,4,3,3],[11,254,4,1,3]],"took":[[11,24]],"evicted":[24]},
+{"t":0.880098,"dt":0.008994,"run":2,"work":[[10,162,4,2,3,1],[11,255,4,3,3,2]]},
+{"t":0.889128,"dt":0.009481,"run":2,"work":[[10,164,4,4,3,3],[11,258,4,3,3,2]]},
+{"t":0.898654,"dt":0.008572,"run":2,"work":[[10,168,4,4,3,3],[11,261,4,1,3]]},
+{"t":0.907263,"dt":0.008615,"run":2,"work":[[10,172,3,2,2,1,"length"],[11,262,4,2,3,1]]},
+{"t":0.915921,"dt":0.008082,"run":2,"work":[[10,174,1,1,0,0,"length"],[11,264,4,2,3,1]],"done":[[10,33]]},
+{"t":0.924052,"dt":0.006769,"run":1,"work":[[11,266,4,4,3,3]]},
+{"t":0.930853,"dt":0.007634,"run":1,"work":[[11,270,4,1,3]],"took":[[11,33]]},
+{"t":0.938532,"dt":0.008654,"run":1,"work":[[11,271,4,4,3,3]],"done":[[11,33]]}
+]}
+</script>
+<script id="replay">
+"use strict";
+// Part 1: what the trace says.  Nothing here touches the page, so tests/test_trace.py can run this
+// part on its own and compare it with the engine.
+
+/** What every KV cache block holds: the twin of BlockMap in trace.py. */
+class BlockMap {
+  constructor({ cached = [], tables = [] }) {
+    this.cached = new Set(cached);
+    this.tables = new Map();
+    this.users = new Map();
+    this.shared = 0; // blocks with more than one user
+    for (const [n, ...blocks] of tables) this.take(n, blocks);
+  }
+
+  start(step) {
+    for (const [n, , ...emptied] of step.preempted || []) this.release(n, emptied);
+    for (const [n, ...blocks] of step.took || []) this.take(n, blocks);
+  }
+
+  end(step) {
+    if (step.after) Object.assign(this, new BlockMap(step.after));
+    for (const [n, ...emptied] of step.done || []) this.release(n, emptied);
+  }
+
+  take(n, blocks) {
+    this.tables.set(n, [...(this.tables.get(n) || []), ...blocks]);
+    for (const block of blocks) {
+      const users = (this.users.get(block) || 0) + 1;
+      this.users.set(block, users);
+      this.cached.delete(block);
+      if (users === 2) this.shared++;
+    }
+  }
+
+  release(n, emptied) {
+    for (const block of this.tables.get(n) || []) {
+      const users = this.users.get(block) - 1;
+      if (users) this.users.set(block, users);
+      else {
+        this.users.delete(block);
+        this.cached.add(block);
+      }
+      if (users === 1) this.shared--;
+    }
+    this.tables.delete(n);
+    for (const block of emptied) this.cached.delete(block);
+  }
+
+  copy() {
+    return Object.assign(Object.create(BlockMap.prototype), {
+      cached: new Set(this.cached),
+      tables: new Map(this.tables), // the lists in it are replaced, never changed
+      users: new Map(this.users),
+      shared: this.shared,
+    });
+  }
+}
+
+const FRAME = 32; // a copy of the block map is kept every so many steps
+
+/** Goes through the trace once and notes who did what in which step. */
+function replay(trace) {
+  const [opening] = trace.steps;
+  const early = trace.requests.filter((r) => opening?.arrived?.includes(r.n)).map((r) => r.arrival);
+  const origin = Math.min(opening?.t, ...early); // a recorder may have waited long for a request
+  const requests = new Map(trace.requests.map((r) => [r.n, {
+    ...r,
+    arrival: r.arrival - origin, first: r.first - origin, finish: r.finish - origin, // NaN: not yet
+    known: r.prompt + r.output, // tokens it has; set back to the first step below
+    computed: 0, // tokens that were in the KV cache at some time
+    from: Infinity, to: -1, // the steps it is part of
+    waits: [], // [first step, last step + 1] of every time in the queue
+    lost: [], // steps that preempted it
+    pause: null, // the longest time between two of its tokens
+  }]));
+  const get = (n) => requests.get(n);
+  const work = trace.steps.map((s) => (s.work || []).map(
+    ([n, at, tokens = 1, emitted = 1, drafts = 0, accepted = 0, cut = null]) =>
+      ({ r: get(n), at, tokens, emitted, drafts, accepted, cut })));
+  for (const w of work.flat()) w.r.known -= w.emitted;
+
+  const blocks = new BlockMap(trace.before);
+  const later = new Set(trace.steps.flatMap((s) => s.arrived || []));
+  const running = new Set(), waiting = new Set();
+  for (const r of requests.values()) {
+    if (blocks.tables.has(r.n)) running.add(r);
+    else if (!later.has(r.n)) waiting.add(r);
+    r.started = running.has(r) || r.known > r.prompt; // it has been in the batch before
+  }
+
+  const frames = [];
+  const steps = trace.steps.map((s, i) => {
+    if (i % FRAME === 0) frames.push(blocks.copy());
+    const preempted = (s.preempted || []).map(([n, by]) => ({ r: get(n), by: get(by) }));
+    const joined = new Set((s.admitted || []).map(get));
+    for (const n of s.arrived || []) waiting.add(get(n));
+    for (const { r } of preempted) {
+      running.delete(r);
+      waiting.add(r);
+      r.lost.push(i);
+    }
+    for (const r of joined) {
+      waiting.delete(r);
+      running.add(r);
+      r.admitted ??= s.t - origin;
+    }
+    for (const r of waiting) {
+      const last = r.waits.at(-1);
+      if (last && last[1] === i) last[1]++;
+      else r.waits.push([i, i + 1]);
+    }
+    for (const r of [...waiting, ...running]) {
+      r.from = Math.min(r.from, i);
+      r.to = i;
+    }
+    const idle = new Set(running), now = s.t + s.dt - origin;
+    const sum = { prompt: 0, kept: 0, wasted: 0, lost: 0, all: 0 };
+    for (const w of work[i]) {
+      const { r } = w;
+      idle.delete(r);
+      w.joined = joined.has(r);
+      w.back = w.joined && r.started;
+      r.started = true;
+      w.known = r.known;
+      w.own = w.tokens - w.drafts; // without the proposals of the draft model
+      const last = r.known - w.at === 1; // it needs one token computed; proposals come on top
+      w.decode = last && w.at >= r.prompt; // else a piece of a prompt, or of a restart
+      if (last) [w.cut, w.fewer] = [null, w.cut]; // the reason is about the proposals
+      w.again = Math.max(0, Math.min(w.at + w.own, r.computed) - w.at);
+      sum.all += w.tokens;
+      if (s.error) {
+        sum.lost += w.tokens;
+        continue;
+      }
+      sum[w.decode ? "kept" : "prompt"] += w.own;
+      sum.kept += w.accepted;
+      sum.wasted += w.drafts - w.accepted;
+      r.known += w.emitted;
+      r.computed = Math.max(r.computed, w.at + w.own + w.accepted);
+      if (!w.emitted) continue;
+      if (now - r.spoke > (r.pause?.time || 0)) r.pause = { r, time: now - r.spoke, after: r.spokeIn, until: i };
+      [r.spoke, r.spokeIn] = [now, i];
+    }
+    blocks.start(s);
+    const counts = { shared: blocks.shared, used: blocks.users.size, cached: blocks.cached.size };
+    blocks.end(s);
+    if (s.error) {
+      for (const r of running) waiting.add(r);
+      running.clear();
+    }
+    const done = (s.done || []).map(([n]) => get(n));
+    for (const r of done) {
+      waiting.delete(r);
+      running.delete(r);
+    }
+    // The first blocks of a request that joined came out of the cache; the others are written now.
+    const written = new Set((s.took || []).flatMap(([n, ...taken]) => {
+      const w = work[i].find((w) => w.r.n === n);
+      return taken.slice(w.joined ? w.at / trace.engine.block_size : 0);
+    }));
+    return {
+      i, number: trace.dropped + i + 1, t: s.t - origin, dt: s.dt, error: s.error,
+      work: work[i], preempted, joined, idle: [...idle], done, sum, counts, written,
+      evicted: new Set(s.evicted), held: s.held && { r: get(s.held[0]), reason: s.held[1] },
+    };
+  });
+
+  return {
+    steps, requests: [...requests.values()], engine: trace.engine, dropped: trace.dropped,
+    /** The block map while step i ran. */
+    blocksAt(i) {
+      const map = frames[Math.floor(i / FRAME)].copy();
+      for (let k = i - (i % FRAME); k < i; k++) {
+        map.start(trace.steps[k]);
+        map.end(trace.steps[k]);
+      }
+      map.start(trace.steps[i]);
+      return map;
+    },
+    queueAt: (i) => [...requests.values()].filter((r) => r.waits.some(([a, b]) => a <= i && i < b)),
+  };
+}
+
+/** The step that a pause is about: where the request lost its work, or else the longest one. */
+function reasonFor({ after, until, r }, steps) {
+  const during = steps.slice(after + 1, until + 1);
+  return during.find((s) => s.error || r.lost.includes(s.i)) || during.reduce((a, b) => (b.dt > a.dt ? b : a));
+}
+
+/** The numbers at the top of the page. */
+function figures({ steps, requests, engine }) {
+  const total = (f) => steps.reduce((sum, s) => sum + f(s), 0);
+  const work = (f) => total((s) => (s.error ? 0 : s.work.reduce((sum, w) => sum + f(w), 0)));
+  const waits = requests.map((r) => r.first - r.arrival).filter((wait) => wait >= 0).sort((a, b) => a - b);
+  const looked = requests.filter((r) => r.cached !== undefined);
+  const pause = requests.map((r) => r.pause).filter(Boolean).reduce((a, b) => (a?.time >= b.time ? a : b), null);
+  return {
+    steps: steps.length,
+    seconds: total((s) => s.dt),
+    output: work((w) => w.emitted),
+    first: waits.length && { p50: waits[Math.ceil(waits.length * 0.5) - 1], p95: waits[Math.ceil(waits.length * 0.95) - 1] },
+    pause: pause && { ...pause, step: reasonFor(pause, steps) },
+    prefix: engine.enable_prefix_caching && looked.length && {
+      hit: looked.reduce((sum, r) => sum + r.cached, 0), all: looked.reduce((sum, r) => sum + r.prompt, 0),
+    },
+    preemptions: total((s) => s.preempted.length),
+    drafts: work((w) => w.drafts),
+    accepted: work((w) => w.accepted),
+  };
+}
+
+/** The step to open the page on: the one in which the most different things happen. */
+function mostEventful({ steps }) {
+  const kinds = (s) => [
+    s.preempted.length, s.evicted.size, s.done.length, s.held, s.error, s.idle.length,
+    s.work.some((w) => w.joined), s.work.some((w) => w.joined && w.at), s.work.some((w) => w.cut),
+    s.sum.kept, s.work.some((w) => w.accepted), s.sum.wasted,
+  ].filter(Boolean).length;
+  let best = 0;
+  steps.forEach((s, i) => { if (kinds(s) > kinds(steps[best])) best = i; });
+  return best;
+}
+
+/** say`...` returns a list in which requests stay requests, so that the page can make them clickable. */
+const say = (text, ...values) => text.flatMap((part, i) => (i < values.length ? [part, values[i]] : [part])).flat();
+
+/** What happened in a step and why, as sentences.  Every reason was noted by the scheduler. */
+function describe(run, i, words) {
+  const s = run.steps[i];
+  const out = [];
+  const add = (mark, text) => out.push({ mark, text });
+  const names = (list) => words.list(list.slice(0, 4), list.length - 4);
+  for (const { r, by } of s.preempted) add("lost", words.preempted(r, by));
+  if (s.error) {
+    const batch = [...s.work.map((w) => w.r), ...s.idle];
+    add("lost", words.batch(names(batch), batch.length));
+  } else {
+    for (const w of s.work) if (w.joined || !w.decode) add(w.joined && w.at ? "cache" : "prompt", words.prompt(w));
+    const decodes = s.work.filter((w) => w.decode && !w.joined);
+    if (decodes.length) {
+      const sum = (key) => decodes.reduce((total, w) => total + w[key], 0);
+      add("token", words.decode(decodes.length, sum("emitted"), sum("drafts"), sum("accepted")));
+    }
+    for (const why of ["budget", "blocks", "length"]) {
+      const fewer = s.work.filter((w) => w.fewer === why).map((w) => w.r);
+      if (fewer.length) add("wasted", words.fewerDrafts[why](names(fewer), fewer.length));
+    }
+    if (s.idle.length) add("wait", words.idle(names(s.idle)));
+  }
+  if (s.evicted.size) add("lost", words.evicted(s.evicted.size));
+  for (const r of s.done) add("done", words.done[r.reason](r));
+  const queue = run.queueAt(i);
+  if (queue.length) add("wait", words.queue(names(queue), queue.length, s.held, run.engine));
+  return out;
+}
+
+const count = (n, noun) => say`${n} ${noun}${n === 1 ? "" : "s"}`;
+const WORDS = {
+  en: {
+    other: "中文",
+    colon: ": ",
+    title: "nanoserve trace",
+    about: (e) => [
+      say`${e.model_type}, ${e.num_layers} layers of ${e.hidden_size}, ${e.dtype} on ${e.device}`,
+      say`KV cache of ${e.num_blocks} blocks, ${e.block_size} tokens each`,
+      say`at most ${e.max_num_seqs} requests and ${e.max_num_batched_tokens} tokens per step`,
+      e.num_speculative_tokens ? count(e.num_speculative_tokens, "draft token") : "no draft model",
+      `nanoserve ${e.nanoserve}`,
+    ],
+    empty: "Nothing has been recorded yet. Send a request to the server, then reload this page.",
+    dropped: (n) => say`Only the latest steps are kept: the first ${n} were dropped.`,
+    figures: {
+      steps: (f, u) => ["Steps", say`${f.steps}`, `${u.time(f.seconds)} of work`],
+      output: (f, u) => ["Output tokens", say`${f.output}`, `${u.number(f.output / f.seconds)} per second`],
+      first: (f, u) => ["First token, median", u.time(f.first.p50), `95% within ${u.time(f.first.p95)}`],
+      pause: (f, u) => ["Longest pause", u.time(f.pause.time), say`${f.pause.r}, step ${f.pause.step.number}`,
+        say`The longest time between two tokens of a request. Go to the step that ${f.pause.r} waited for.`],
+      prefix: (f, u) => ["Prompts from cache", u.percent(f.prefix.hit / f.prefix.all), say`${f.prefix.hit} of ${f.prefix.all} tokens`],
+      preemptions: (f) => ["Preemptions", say`${f.preemptions}`, "requests started over"],
+      drafts: (f, u) => ["Drafts accepted", u.percent(f.accepted / f.drafts), say`${f.accepted} of ${f.drafts} tokens`],
+    },
+    controls: {
+      first: "First step (Home)", prev: "One step back (←)", play: "Play or pause (space)", next: "One step on (→)",
+      last: "Last step (End)", slider: "Step", speed: "Speed", out: "Zoom out", in: "Zoom in",
+    },
+    speed: (n) => `${n} steps/s`,
+    byStep: "steps", byTime: "time", all: "all",
+    load: "Tokens computed in each step", roll: "Requests, in order of arrival", cache: "KV cache blocks",
+    map: "KV cache blocks in this step",
+    keys: {
+      prompt: "prompt", again: "prompt chunk", hit: "from the cache", token: "output tokens", wasted: "rejected drafts",
+      wait: "waiting", lost: "preempted", failed: "failed step", shared: "used by several requests", used: "used by one", cached: "free, prefix still cached",
+      empty: "empty", written: "written in this step", evicted: "overwrote a cached prefix",
+    },
+    budget: (n) => say`budget ${n}`,
+    step: (s) => say`Step ${s.number}`,
+    of: (n) => say` of ${n}`,
+    when: (s, u) => `after ${u.time(s.t)}, took ${u.time(s.dt)}`,
+    lead: (s, e) => s.error
+      ? say`This step failed (${s.error}) and its work is lost. The engine empties the KV cache and computes every running request again.`
+      : say`${count(s.sum.all, "token")} computed for ${count(s.work.length, "request")}, out of a budget of ${e.max_num_batched_tokens}.`,
+    list: (items, more) => items.flatMap((r, i) =>
+      [...(i ? [i === items.length - 1 && more <= 0 ? " and " : ", "] : []), r]).concat(more > 0 ? say` and ${more} more` : []),
+    preempted: (r, by) => r === by
+      ? say`${r} needed KV blocks and there were not enough free ones. It was the last to join, so it was preempted itself: it gave up its blocks and waits at the front of the queue.`
+      : say`${by} needed KV blocks and there were not enough free ones, so ${r}, the last to join, was preempted: it gave up its blocks and waits at the front of the queue.`,
+    evicted: (n) => say`${count(n, "cached block")} ${n === 1 ? "was" : "were"} overwritten: ${n === 1 ? "its prefix" : "their prefixes"} can no longer be reused.`,
+    prompt({ r, at, own: tokens, known, joined, back, cut, again, drafts, accepted }) {
+      const part = at ? cut ? say`${tokens} more` : say`the other ${tokens}`
+        : cut ? say`the first ${tokens} of its ${known} tokens` : say`all its ${known} tokens`;
+      const twice = again < tokens ? again ? say`, ${again} of them again` : "" : tokens > 1 ? ", all of them again" : " again";
+      const did = back ? say`${r} is back in the batch${at ? say` with ${at} of its ${known} tokens still in the cache` : ""} and computed ${part}${twice}.`
+        : joined && at ? say`${r} joined the batch with ${at} of its ${known} prompt tokens from the prefix cache and computed ${part}.`
+        : joined ? say`${r} joined the batch and computed ${cut ? say`the first ${tokens} of its ${known}` : say`its ${known}`} prompt tokens.`
+        : tokens > 1 ? say`${r} computed tokens ${at + 1} to ${at + tokens} of ${known}${twice}.`
+        : say`${r} computed token ${at + 1} of ${known}${twice}.`;
+      return [...did, ...cut ? [" The budget had no room for more."] : known > r.prompt ? [" It goes on generating."]
+        : say` It got its first token${drafts ? say`, and the model accepted ${accepted} of ${count(drafts, "draft token")} after it` : ""}.`];
+    },
+    decode: (n, emitted, drafts, accepted) => drafts
+      ? say`${count(n, "request")} ${n === 1 ? "was" : "were"} generating. The model checked ${count(drafts, "draft token")} and accepted ${accepted}, which makes ${count(emitted, "new token")} in one step.`
+      : say`${count(n, "request")} got ${n === 1 ? "its" : "their"} next token.`,
+    fewerDrafts: {
+      budget: (names) => say`${names} got fewer draft tokens: the budget was used up.`,
+      blocks: (names) => say`${names} got no draft tokens: there were no free KV blocks for them.`,
+      length: (names, n) => say`${names} got fewer draft tokens: ${n === 1 ? "it is" : "they are"} close to the length limit.`,
+    },
+    batch: (names, n) => say`${names} ${n === 1 ? "was" : "were"} in the batch.`,
+    idle: (names) => say`${names} got nothing: the budget was used up before their turn.`,
+    done: {
+      length: (r) => say`${r} finished after ${count(r.output, "token")}, its length limit.`,
+      stop: (r) => say`${r} finished after ${count(r.output, "token")} with a stop token or stop string.`,
+      abort: (r) => say`${r} was cancelled after ${count(r.output, "token")}.`,
+    },
+    queue: (names, n, held, e) => say`${names} ${n === 1 ? "waits" : "wait"} in the queue. ${held ? say`${held.r} is next, but ${{
+      budget: "the budget was used up",
+      seqs: `the batch is full (${e.max_num_seqs} requests)`,
+      blocks: "there were not enough free KV blocks for it",
+      preemption: "nobody joins in a step that had to preempt",
+    }[held.reason]}.` : ""}`,
+    tip: {
+      load: (s) => [count(s.sum.all, "token"), say`${s.sum.prompt} prompt, ${s.sum.kept} output, ${s.sum.wasted} rejected drafts`],
+      decode: (w) => w.drafts ? say`${count(w.emitted, "new token")}: ${w.accepted} of ${count(w.drafts, "draft token")} accepted` : count(w.emitted, "new token"),
+      wait: "waiting in the queue", idle: "in the batch, but the budget was used up before its turn", lost: "preempted: gave up its KV blocks",
+      cache: (c, all) => say`${c.shared} shared, ${c.used - c.shared} used by one request, ${c.cached} free but still cached, ${all - c.used - c.cached} empty`,
+      block: (b) => say`Block ${b}`,
+      users: (names) => say`used by ${names}`, cached: "free, but still holds a cached prefix", empty: "empty",
+    },
+    table: "Requests in numbers",
+    columns: ["request", "prompt", "from cache", "output", "joined after", "first token after", "longest pause", "finished after", "started over", "ended by"],
+    reasons: { length: "length limit", stop: "stop", abort: "cancelled", none: "still running" },
+    glossary: "What the words mean",
+    terms: (e) => [
+      ["Step", "One pass of the model over a batch of requests. Each of them gets a piece of its prompt or its next token done. Requests join and leave between any two steps, which is called continuous batching."],
+      ["Token budget", `The most tokens a step may compute, here ${e.max_num_batched_tokens}. Requests in the batch are served first, in the order in which they joined; new ones get what is left.`],
+      ["Prompt chunk", "A prompt that does not fit into the budget is computed in pieces, step by step, so that one long prompt does not make everybody else wait."],
+      ["Pause", "The time between two tokens of a request, in which its reader sees nothing new. All requests in a step wait until it is done, so a big piece of a prompt holds up the others. A smaller token budget makes shorter steps, and more of them."],
+      ["KV cache", `The model keeps a key and a value of every token it has read. The memory for them is handed out in blocks of ${e.block_size} tokens, and every request has a list of its blocks.`],
+      ["Prefix cache", "The blocks of a finished request keep their contents until somebody needs the space. A prompt that begins with the same tokens uses them instead of computing them again."],
+      ["Preemption", "When a request in the batch needs a block and none is free, the one that joined last gives its blocks up. It is computed again later, except for what the prefix cache still has."],
+      ["Draft token", "A small model guesses the next few tokens. The large one checks all of them in a single pass and keeps them up to the first wrong guess, plus one of its own."],
+    ],
+  },
+  zh: {
+    other: "English",
+    colon: "：",
+    title: "nanoserve 运行记录",
+    about: (e) => [
+      say`${e.model_type}，${e.num_layers} 层，宽 ${e.hidden_size}，${e.device} 上的 ${e.dtype}`,
+      say`KV 缓存 ${e.num_blocks} 块，每块 ${e.block_size} 个 token`,
+      say`每步最多 ${e.max_num_seqs} 个请求、${e.max_num_batched_tokens} 个 token`,
+      e.num_speculative_tokens ? say`每次 ${e.num_speculative_tokens} 个草稿 token` : "没有草稿模型",
+      `nanoserve ${e.nanoserve}`,
+    ],
+    empty: "还没有记录。先向服务器发一个请求，再刷新本页。",
+    dropped: (n) => say`只保留最近的步，前 ${n} 步已丢弃。`,
+    figures: {
+      steps: (f, u) => ["步数", say`${f.steps}`, `计算共用 ${u.time(f.seconds)}`],
+      output: (f, u) => ["输出 token", say`${f.output}`, `每秒 ${u.number(f.output / f.seconds)} 个`],
+      first: (f, u) => ["首个 token（中位数）", u.time(f.first.p50), `95% 在 ${u.time(f.first.p95)} 内`],
+      pause: (f, u) => ["最长停顿", u.time(f.pause.time), say`${f.pause.r}，第 ${f.pause.step.number} 步`,
+        say`一个请求的两个 token 之间隔得最久的一次。点击查看 ${f.pause.r} 当时在等哪一步。`],
+      prefix: (f, u) => ["提示词取自缓存", u.percent(f.prefix.hit / f.prefix.all), say`${f.prefix.all} 个中的 ${f.prefix.hit} 个`],
+      preemptions: (f) => ["抢占", say`${f.preemptions}`, "请求被迫重来的次数"],
+      drafts: (f, u) => ["草稿接受率", u.percent(f.accepted / f.drafts), say`${f.drafts} 个中的 ${f.accepted} 个`],
+    },
+    controls: {
+      first: "第一步（Home）", prev: "上一步（←）", play: "播放或暂停（空格）", next: "下一步（→）",
+      last: "最后一步（End）", slider: "步", speed: "速度", out: "缩小", in: "放大",
+    },
+    speed: (n) => `每秒 ${n} 步`,
+    byStep: "按步", byTime: "按时间", all: "全部",
+    load: "每一步计算的 token", roll: "请求（按到达顺序）", cache: "KV 缓存块",
+    map: "这一步的 KV 缓存块",
+    keys: {
+      prompt: "提示词", again: "提示词分块", hit: "来自缓存", token: "输出 token", wasted: "被拒绝的草稿",
+      wait: "等待", lost: "被抢占", failed: "出错的步", shared: "多个请求共用", used: "一个请求在用", cached: "空闲，前缀仍在缓存",
+      empty: "空", written: "这一步写入", evicted: "覆盖了缓存的前缀",
+    },
+    budget: (n) => say`预算 ${n}`,
+    step: (s) => say`第 ${s.number} 步`,
+    of: (n) => say`，共 ${n} 步`,
+    when: (s, u) => `开始于 ${u.time(s.t)}，用时 ${u.time(s.dt)}`,
+    lead: (s, e) => s.error
+      ? say`这一步出错（${s.error}），结果作废：引擎清空 KV 缓存，所有运行中的请求重新计算。`
+      : say`为 ${s.work.length} 个请求计算了 ${s.sum.all} 个 token，每步的预算是 ${e.max_num_batched_tokens} 个。`,
+    list: (items, more) => items.flatMap((r, i) => [...(i ? ["、"] : []), r]).concat(more > 0 ? say` 等 ${more + items.length} 个请求` : " "),
+    preempted: (r, by) => r === by
+      ? say`${r} 需要 KV 块，但空闲的不够。它是最后加入的，所以自己被抢占：交出缓存块，回到队首等待。`
+      : say`${by} 需要 KV 块，但空闲的不够，于是最后加入的 ${r} 被抢占：交出缓存块，回到队首等待。`,
+    evicted: (n) => say`${n} 个缓存块被覆盖，里面的前缀不能再复用了。`,
+    prompt({ r, at, own: tokens, known, joined, back, cut, again, drafts, accepted }) {
+      const part = at ? cut ? say`又计算了 ${tokens} 个` : say`只计算了其余 ${tokens} 个`
+        : cut ? say`计算了前 ${tokens} 个 token（共 ${known} 个）` : say`计算了全部 ${known} 个 token`;
+      const twice = again < tokens ? again ? say`，其中 ${again} 个是重算` : "" : tokens > 1 ? "，全是重算" : "，是重算";
+      const did = back ? say`${r} 回到批次，${at ? say`${known} 个 token 中有 ${at} 个还在缓存里，` : ""}${part}${twice}。`
+        : joined && at ? say`${r} 加入批次，${known} 个提示词 token 中有 ${at} 个来自前缀缓存，${part}。`
+        : joined ? say`${r} 加入批次，计算了${cut ? say`提示词的前 ${tokens} 个 token（共 ${known} 个）` : say`提示词的全部 ${known} 个 token`}。`
+        : say`${r} 计算了第 ${at + 1}${tokens > 1 ? say` 到 ${at + tokens}` : ""} 个 token，共 ${known} 个${twice}。`;
+      return [...did, ...cut ? ["剩下的超出了预算。"] : known > r.prompt ? ["它继续生成。"]
+        : say`它得到了第一个 token${drafts ? say`，后面的 ${drafts} 个草稿 token 接受了 ${accepted} 个` : ""}。`];
+    },
+    decode: (n, emitted, drafts, accepted) => drafts
+      ? say`${n} 个请求在生成。模型检查了 ${drafts} 个草稿 token，接受 ${accepted} 个，一步得到 ${emitted} 个新 token。`
+      : say`${n} 个请求各得到下一个 token。`,
+    fewerDrafts: {
+      budget: (names) => say`${names}的草稿 token 变少：预算用完了。`,
+      blocks: (names) => say`${names}没有草稿 token：没有空闲的 KV 块可放。`,
+      length: (names) => say`${names}的草稿 token 变少：快到长度上限了。`,
+    },
+    batch: (names) => say`当时 ${names}在批次里。`,
+    idle: (names) => say`${names}这一步没有进展：轮到之前预算就用完了。`,
+    done: {
+      length: (r) => say`${r} 生成 ${r.output} 个 token 后结束，达到长度上限。`,
+      stop: (r) => say`${r} 生成 ${r.output} 个 token 后遇到停止符，结束。`,
+      abort: (r) => say`${r} 生成 ${r.output} 个 token 后被取消。`,
+    },
+    queue: (names, n, held, e) => say`${names}在排队。${held ? say`${held.r} 排在最前，但${{
+      budget: "预算用完了",
+      seqs: `批次已满（${e.max_num_seqs} 个请求）`,
+      blocks: "空闲的 KV 块不够",
+      preemption: "发生抢占的一步不接纳新请求",
+    }[held.reason]}。` : ""}`,
+    tip: {
+      load: (s) => [say`${s.sum.all} 个 token`, say`提示词 ${s.sum.prompt}，输出 ${s.sum.kept}，被拒绝的草稿 ${s.sum.wasted}`],
+      decode: (w) => w.drafts ? say`${w.emitted} 个新 token：${w.drafts} 个草稿 token 中接受了 ${w.accepted} 个` : say`${w.emitted} 个新 token`,
+      wait: "在排队", idle: "在批次里，但轮到之前预算就用完了", lost: "被抢占：交出了 KV 块",
+      cache: (c, all) => say`共用 ${c.shared}，一个请求在用 ${c.used - c.shared}，空闲但仍缓存 ${c.cached}，空 ${all - c.used - c.cached}`,
+      block: (b) => say`块 ${b}`,
+      users: (names) => say`使用者：${names}`, cached: "空闲，但仍存着缓存的前缀", empty: "空",
+    },
+    table: "请求一览",
+    columns: ["请求", "提示词", "取自缓存", "输出", "加入批次", "首个 token", "最长停顿", "完成", "重来次数", "结束原因"],
+    reasons: { length: "长度上限", stop: "停止符", abort: "被取消", none: "仍在运行" },
+    glossary: "名词解释",
+    terms: (e) => [
+      ["步", "模型对一批请求做一次计算，每个请求推进一段提示词或得到下一个 token。任意两步之间都可以有请求加入或离开，这就是连续批处理。"],
+      ["token 预算", `一步最多计算多少 token，这里是 ${e.max_num_batched_tokens} 个。批次里的请求按加入顺序优先，剩下的给新请求。`],
+      ["提示词分块", "放不进预算的提示词分几步算完，这样一个很长的提示词不会让其他请求都停下来等。"],
+      ["停顿", "一个请求的两个 token 之间隔的时间，读者这时看不到新内容。同一步里的请求要一起等到这一步算完，所以一大段提示词会拖住其他请求。预算调小，每一步更短，步数更多。"],
+      ["KV 缓存", `模型为读过的每个 token 保存一组键和值。存放它们的内存按块分配，每块 ${e.block_size} 个 token，每个请求有一张自己的块列表。`],
+      ["前缀缓存", "请求结束后，它的块会保留内容，直到有人需要这块空间。开头相同的提示词可以直接用这些块，不必重算。"],
+      ["抢占", "批次里的请求需要新块而没有空闲块时，最后加入的请求交出自己的块，以后再算一遍；前缀缓存里还留着的部分不用重算。"],
+      ["草稿 token", "小模型先猜接下来的几个 token，大模型一次检查全部，保留第一个猜错之前的部分，再加上自己给出的一个。"],
+    ],
+  },
+};
+</script>
+<script id="page">
+"use strict";
+// Part 2: the page.  Three charts share one x axis and one selected step; canvases, because a long
+// trace has a hundred thousand cells.
+
+const $ = (id) => document.getElementById(id);
+const trace = JSON.parse($("trace").textContent);
+const run = replay(trace);
+const { steps, requests, engine } = run;
+const address = new URLSearchParams(location.hash.slice(1)); // #step=47&lang=en
+let words = WORDS[address.get("lang")] || (navigator.language.startsWith("zh") ? WORDS.zh : WORDS.en);
+
+const view = {
+  step: 0, // the selected one
+  byTime: false, from: 0, to: 1, // what the x axis shows: steps or seconds
+  hot: [], picked: null, // requests: pointed at, and clicked on
+  playing: 0,
+};
+const charts = Object.fromEntries(["load", "roll", "cache"].map((id) => {
+  const [band, hover, canvas, veil] = $(id).children;
+  return [id, { box: $(id), canvas, band, hover, veil }];
+}));
+let color = {}; // the custom properties of the style sheet
+let lanes = new Map(); // request -> its place in the piano roll
+let left = 0, width = 0; // the label column and the plot next to it, in pixels
+const RIGHT = 14; // room for a scroll bar
+
+// -- words ------------------------------------------------------------------------------------------
+
+const units = {
+  number: (n) => n.toLocaleString("en-US", { maximumFractionDigits: n < 10 ? 1 : 0 }),
+  percent: (x) => `${Math.round(100 * x)}%`,
+  time: (s) => (Math.abs(s) < 0.9995
+    ? `${(1000 * s).toFixed(Math.abs(s) < 0.00995 ? 1 : 0)} ms`
+    : `${s.toFixed(s < 9.995 ? 2 : s < 99.95 ? 1 : 0)} s`),
+};
+const longNames = requests.some((r) => r.id.length > 14); // a server's ids: random digits
+const name = (r) => (longNames ? `#${r.n}` : r.id);
+const isRequest = (part) => part !== null && typeof part === "object";
+const plain = (parts) => [parts].flat()
+  .map((p) => (isRequest(p) ? name(p) : typeof p === "number" ? units.number(p) : p)).join("");
+
+function element(tag, text = "", className = "") {
+  const el = document.createElement(tag);
+  el.textContent = plain(text);
+  el.className = className;
+  return el;
+}
+
+/** Puts a sentence into an element; the requests in it can be pointed at and clicked. */
+function write(el, parts) {
+  el.replaceChildren(...[parts].flat().map((part) => {
+    if (!isRequest(part)) return plain(part);
+    const button = element("button", part, "name");
+    button.onpointerenter = button.onfocus = () => point([part]);
+    button.onpointerleave = button.onblur = () => point([]);
+    button.onclick = () => pick(part);
+    return button;
+  }));
+  return el;
+}
+
+function legend(id, entries) {
+  $(id).replaceChildren(...entries.filter(([, , shown = true]) => shown).map(([key, style]) => {
+    const el = element("span");
+    const swatch = element("i", "", style.className || "");
+    swatch.style.background = style.background || "";
+    el.append(swatch, words.keys[key]);
+    return el;
+  }));
+}
+
+function writeAll() {
+  document.documentElement.lang = words === WORDS.zh ? "zh-CN" : "en";
+  document.title = $("title").textContent = trace.title || words.title;
+  $("about").textContent = words.about(engine).map((part) => plain(part).replaceAll(" ", "\u00a0")).join(" · ");
+  if (run.dropped) $("about").append(" · ", plain(words.dropped(run.dropped)));
+  $("lang").textContent = words.other;
+  if (!steps.length) {
+    document.querySelectorAll("main, section").forEach((el) => { el.hidden = true; });
+    $("figures").replaceChildren(element("dt", words.empty));
+    return;
+  }
+  const f = figures(run);
+  $("figures").replaceChildren(...Object.entries(words.figures).filter(([key]) => key === "preemptions" || f[key])
+    .map(([, tile]) => {
+      const [label, value, note, hint] = tile(f, units);
+      const el = element("div"), dd = element("dd", value), small = element(hint ? "button" : "small", note);
+      if (hint) {
+        small.title = plain(hint);
+        small.onclick = () => { play(false); pick(f.pause.r, true); select(f.pause.step.i); };
+      }
+      dd.append(small);
+      el.append(element("dt", label), dd);
+      return el;
+    }));
+
+  for (const [id, text] of Object.entries(words.controls)) $(id).title = $(id).ariaLabel = text;
+  $("by-step").textContent = words.byStep;
+  $("by-time").textContent = words.byTime;
+  $("all").textContent = words.all;
+  const speed = $("speed").value || "5";
+  $("speed").replaceChildren(...[2, 5, 10, 30].map((n) => Object.assign(element("option", words.speed(n)), { value: n })));
+  $("speed").value = speed;
+  for (const id of ["load", "roll", "cache", "map"]) {
+    $(`${id}-title`).textContent = words[id];
+    $(id).querySelector("canvas").ariaLabel = words[id];
+  }
+  const some = (key) => steps.some((s) => s.sum[key]);
+  const fill = (key) => ({ background: `var(--${key})` });
+  const line = (key) => ({ className: "line", ...fill(key) });
+  const dot = (key) => ({ background: `radial-gradient(circle, var(--${key}) 0 25%, var(--used) 30%)` });
+  const failed = ["failed", fill("lost"), some("lost")];
+  legend("load-keys", [["prompt", fill("prompt")], ["token", fill("token")], ["wasted", fill("wasted"), some("wasted")], failed]);
+  legend("roll-keys", [
+    ["wait", line("wait"), requests.some((r) => r.waits.length)], ["hit", fill("cache"), requests.some((r) => r.cached)],
+    ["again", fill("prompt")], ["token", fill("token")], ["wasted", fill("wasted"), some("wasted")],
+    ["lost", fill("lost"), requests.some((r) => r.lost.length)], failed,
+  ]);
+  const blocks = [["shared", fill("shared")], ["used", fill("used")], ["cached", fill("cache")], ["empty", { className: "open" }]];
+  legend("cache-keys", blocks);
+  legend("map-keys", [...blocks, ["written", dot("surface")], ["evicted", dot("lost"), steps.some((s) => s.evicted.size)]]);
+
+  writeTable();
+  $("words-title").textContent = words.glossary;
+  $("words").replaceChildren(...words.terms(engine).map(([term, meaning]) => {
+    const el = element("div");
+    el.append(element("dt", term), element("dd", meaning));
+    return el;
+  }));
+}
+
+/** The piano roll as a table, for reading exact numbers and for those who cannot see the picture. */
+function writeTable() {
+  $("table-title").textContent = words.table;
+  const head = element("thead"), row = element("tr"), body = element("tbody");
+  row.append(...words.columns.map((text) => element("th", text)));
+  head.append(row);
+  const after = (r, moment) => (moment >= r.arrival ? units.time(moment - r.arrival) : "–");
+  body.append(...requests.map((r) => {
+    const tr = element("tr");
+    tr.append(...[
+      name(r), r.prompt, r.cached ?? "–", r.output, after(r, r.admitted), after(r, r.first),
+      r.pause ? units.time(r.pause.time) : "–", after(r, r.finish),
+      r.preempted || 0, words.reasons[r.reason || "none"],
+    ].map((value) => element("td", value)));
+    tr.title = r.id;
+    tr.tabIndex = 0;
+    tr.onpointerenter = () => point([r]);
+    tr.onpointerleave = () => point([]);
+    tr.onclick = () => { pick(r, true); if (r.to >= 0) select(r.from); };
+    tr.onkeydown = (event) => { if (event.key === "Enter") tr.onclick(); };
+    r.row = tr;
+    return tr;
+  }));
+  $("table").replaceChildren(head, body);
+}
+
+// -- the x axis -------------------------------------------------------------------------------------
+
+const start = (i) => (view.byTime ? steps[i].t : i);
+const end = (i) => (view.byTime ? steps[i].t + steps[i].dt : i + 1);
+const X = (value) => left + ((value - view.from) / (view.to - view.from)) * width;
+
+/** The step at a place on the axis: the one before it if it falls between two. */
+function stepAt(x) {
+  const value = view.from + ((x - left) / width) * (view.to - view.from);
+  let low = 0, high = steps.length - 1;
+  while (low < high) {
+    const middle = Math.ceil((low + high) / 2);
+    if (start(middle) <= value) low = middle;
+    else high = middle - 1;
+  }
+  return low;
+}
+
+/** The visible steps from left to right; steps too narrow to be seen come as one column [i, j). */
+function* columns() {
+  const last = steps.length;
+  for (let i = stepAt(left), j; i < last && start(i) < view.to; i = j) {
+    const x = X(start(i));
+    for (j = i + 1; j < last && X(start(j)) - x < 1.5;) j++;
+    const w = Math.max(X(end(j - 1)) - x, 1);
+    const from = Math.max(x, left), to = Math.min(x + w, left + width);
+    if (to > from) yield { i, j, x: from, w: Math.max(to - from - (w >= 12 ? 2 : w >= 4 ? 1 : 0), 0.5) };
+  }
+}
+
+function ticks() {
+  const span = view.to - view.from, room = Math.max(2, width / 70);
+  const power = 10 ** Math.floor(Math.log10(span / room));
+  const gap = [1, 2, 5, 10].map((k) => k * power).find((k) => span / k <= room) || 10 * power;
+  const every = view.byTime ? gap : Math.max(1, Math.round(gap));
+  const shift = view.byTime ? 0 : run.dropped + 1; // steps are counted from one
+  const out = [];
+  for (let v = Math.ceil((view.from + shift) / every) * every; v < view.to + shift; v += every) {
+    out.push({ x: X(v - shift) + (view.byTime ? 0 : width / span / 2), label: view.byTime ? units.time(v) : units.number(v) });
+  }
+  return out;
+}
+
+function show(from, size) {
+  const low = start(0), high = end(steps.length - 1);
+  size = Math.min(Math.max(size, view.byTime ? (high - low) / steps.length * 8 : 8), high - low);
+  view.from = Math.min(Math.max(from, low), high - size);
+  view.to = view.from + size;
+}
+
+function zoom(factor, x = X((start(view.step) + end(view.step)) / 2)) {
+  const size = view.to - view.from, share = Math.min(Math.max((x - left) / width, 0), 1);
+  show(view.from + share * size * (1 - factor), size * factor);
+  draw();
+}
+
+function setByTime(byTime) {
+  const first = stepAt(left), last = stepAt(left + width - 0.01);
+  view.byTime = byTime;
+  show(start(first), end(last) - start(first));
+  draw();
+}
+
+// -- drawing ----------------------------------------------------------------------------------------
+
+/** An empty canvas, sharp on every screen, unless it gets larger than browsers allow. */
+function sheet(canvas, w, h) {
+  const scale = Math.min(window.devicePixelRatio || 1, 16000 / h, Math.sqrt(16e6 / (w * h)));
+  canvas.width = Math.round(w * scale);
+  canvas.height = Math.round(h * scale);
+  canvas.style.width = `${w}px`;
+  canvas.style.height = `${h}px`;
+  const g = canvas.getContext("2d");
+  g.scale(scale, scale);
+  g.font = `12px ${getComputedStyle(document.body).fontFamily}`;
+  g.textBaseline = "middle";
+  return g;
+}
+
+function box(g, fill, x, y, w, h, radius = 0) {
+  g.fillStyle = fill;
+  if (!radius) return g.fillRect(x, y, w, h);
+  g.beginPath();
+  g.roundRect(x, y, w, h, radius);
+  g.fill();
+}
+
+function label(g, text, x, y, { align = "left", ink = color.dim, room = Infinity } = {}) {
+  while (g.measureText(text).width > room && text.length > 2) text = `${text.replace("…", "").slice(0, -1)}…`;
+  g.textAlign = align;
+  g.fillStyle = ink;
+  g.fillText(text, x, y);
+}
+
+function grid(g, height, numbers) {
+  for (const { x, label: text } of ticks()) {
+    box(g, color.grid, Math.round(x), 0, 1, height);
+    if (numbers) label(g, text, Math.min(x, left + width - 8), height + 11, { align: "center" });
+  }
+}
+
+/** A column whose parts stand on top of each other, with a gap between them where there is room. */
+function stack(g, x, w, base, parts) {
+  let y = base;
+  const seen = parts.filter(([size]) => size > 0);
+  seen.forEach(([size, fill], k) => {
+    const gap = k && size > 3 ? 1 : 0;
+    const top = k === seen.length - 1 && w >= 5 ? Math.min(2, size / 2) : 0;
+    box(g, fill, x, y - size, w, Math.max(size - gap, 0.5), top && [top, top, 0, 0]);
+    y -= size;
+  });
+}
+
+function drawLoad() {
+  const height = 96, base = height - 1, budget = engine.max_num_batched_tokens;
+  const g = sheet(charts.load.canvas, left + width + RIGHT, height);
+  const most = Math.max(...steps.map((s) => s.sum.all));
+  const near = budget <= 3 * most; // a budget far above everything would squeeze the columns flat
+  const scale = (base - 10) / (near ? Math.max(budget, most) : most);
+  grid(g, base, false);
+  for (const { i, j, x, w } of columns()) {
+    const mean = (key) => { let sum = 0; for (let k = i; k < j; k++) sum += steps[k].sum[key]; return sum / (j - i); };
+    stack(g, x, w, base, [[mean("kept") * scale, color.token], [mean("wasted") * scale, color.wasted], [mean("prompt") * scale, color.prompt], [mean("lost") * scale, color.lost]]);
+  }
+  box(g, color.axis, left, base, width, 1);
+  const y = near ? Math.round(base - budget * scale) + 0.5 : 6;
+  if (near) {
+    g.strokeStyle = color.dim;
+    g.lineWidth = 1.5;
+    g.setLineDash([6, 4]);
+    g.beginPath();
+    g.moveTo(left, y);
+    g.lineTo(left + width, y);
+    g.stroke();
+  }
+  const [text, short] = [plain(words.budget(budget)), units.number(budget)].map((s) => (near ? s : `${s} ↑`));
+  label(g, g.measureText(text).width < left - 10 ? text : short, left - 10, y + (y < 8 ? 3 : 0), { align: "right" });
+}
+
+function drawRoll() {
+  const seen = stepAt(left), last = stepAt(left + width - 0.01);
+  const rows = requests.filter((r) => r.to >= seen && r.from <= last);
+  const pitch = Math.min(Math.max(Math.floor(440 / rows.length), 6), 24);
+  const h = pitch - Math.max(1, Math.round(pitch * 0.24));
+  const height = rows.length * pitch;
+  const g = sheet(charts.roll.canvas, left + width + RIGHT, height + 20);
+  grid(g, height, true);
+  lanes = new Map(rows.map((r, k) => [r, { y: k * pitch + (pitch - h) / 2, h, pitch, top: k * pitch }]));
+  const most = 1 + Math.max(...steps.map((s) => Math.max(0, ...s.work.map((w) => w.drafts))));
+  const unit = most > 1 ? h / most : h * 0.7; // the height of one token
+
+  g.save();
+  g.beginPath();
+  g.rect(left, 0, width, height);
+  g.clip();
+  for (const [r, { y }] of lanes) {
+    const wait = (from, to) => box(g, color.wait, X(from), y + h / 2 - 1, X(to) - X(from), 2);
+    for (const [a, b] of r.waits) wait(start(a), end(b - 1));
+    if (view.byTime) wait(Math.min(r.arrival, start(r.from)), start(r.from)); // it came in during a step
+  }
+  for (const { i, j, x, w } of columns()) {
+    for (let k = i; k < j; k++) {
+      const s = steps[k];
+      for (const r of s.idle) if (lanes.has(r)) box(g, color.wait, x, lanes.get(r).y + h / 2 - 1, w, 2);
+      for (const { r } of s.preempted) box(g, color.lost, x, lanes.get(r).y, w, h, w >= 5 ? 2 : 0);
+      for (const e of s.work) {
+        const { y } = lanes.get(e.r), floor = y + h;
+        if (s.error) box(g, color.lost, x, y, w, h);
+        else if (!e.decode) {
+          const done = (h * e.at) / e.known, part = Math.max((h * e.own) / e.known, 1.5);
+          g.globalAlpha = e.joined ? 1 : 0.3; // from the cache, or computed in the steps before
+          if (e.at) box(g, e.joined ? color.cache : color.prompt, x, floor - done, w, done);
+          g.globalAlpha = 1;
+          box(g, color.prompt, x, floor - done - part, w, part - (e.at && part > 4 ? 1 : 0));
+        } else if (k === i) {
+          stack(g, x, w, floor, [[e.emitted * unit, color.token], [(e.drafts - e.accepted) * unit, color.wasted]]);
+        }
+      }
+    }
+  }
+  for (const [r, { y }] of lanes) if (r.reason) box(g, color.ink, X(end(r.to)) - 1, y, 2, h, 1);
+  g.restore();
+
+  if (pitch >= 12) {
+    for (const [r, { y }] of lanes) {
+      const sizes = left > 100 ? `${r.prompt} → ${r.output}` : "";
+      label(g, sizes, left - 10, y + h / 2 + 1, { align: "right" });
+      label(g, name(r), 0, y + h / 2 + 1, { ink: color.ink, room: left - 20 - g.measureText(sizes).width });
+    }
+  }
+}
+
+function drawCache() {
+  const height = 72, base = height - 1, all = engine.num_blocks, scale = (base - 4) / all;
+  const g = sheet(charts.cache.canvas, left + width + RIGHT, height + 20);
+  grid(g, base, true);
+  for (const { j, x, w } of columns()) {
+    const { shared, used, cached } = steps[j - 1].counts;
+    stack(g, x, w, base, [[shared * scale, color.shared], [(used - shared) * scale, color.used], [cached * scale, color.cache]]);
+  }
+  box(g, color.axis, left, base, width, 1);
+  box(g, color.axis, left, 3, width, 1);
+  label(g, units.number(all), left - 10, 8, { align: "right" });
+}
+
+/** Every block as a square, at the selected step. */
+function drawMap() {
+  const all = engine.num_blocks, w = $("map").clientWidth;
+  let size = 26;
+  while (size > 3 && Math.ceil(all / Math.floor(w / size)) * size > 260) size--;
+  const across = Math.floor(w / size), gap = size >= 12 ? 3 : size >= 5 ? 1 : 0, side = size - gap;
+  const g = sheet($("map").firstElementChild, w, Math.ceil(all / across) * size);
+  const map = run.blocksAt(view.step), s = steps[view.step];
+  const marked = new Set([...view.hot, view.picked].flatMap((r) => (r && map.tables.get(r.n)) || []));
+  g.textAlign = "center";
+  for (let b = 0; b < all; b++) {
+    const x = (b % across) * size, y = Math.floor(b / across) * size, users = map.users.get(b) || 0;
+    if (users || map.cached.has(b)) {
+      const fill = marked.has(b) ? color.pick : users > 1 ? color.shared : users ? color.used : color.cache;
+      box(g, fill, x, y, side, side, size >= 8 ? 2 : 0);
+      if (users > 1 && size >= 15) {
+        g.fillStyle = color.surface;
+        g.fillText(users, x + side / 2, y + side / 2 + 1);
+      } else if (s.written.has(b) && size >= 8) {
+        g.fillStyle = s.evicted.has(b) ? color.lost : color.surface;
+        g.beginPath();
+        g.arc(x + side / 2, y + side / 2, side / 6.5, 0, 7);
+        g.fill();
+      }
+    } else if (size >= 5) {
+      g.strokeStyle = color.axis;
+      g.lineWidth = 1;
+      g.strokeRect(x + 0.5, y + 0.5, side - 1, side - 1);
+    }
+  }
+  drawMap.blockAt = (px, py) => Math.floor(py / size) * across + Math.min(Math.floor(px / size), across - 1);
+}
+
+function draw() {
+  if (!steps.length) return;
+  const style = getComputedStyle(document.documentElement);
+  for (const key of ["ink", "dim", "surface", "grid", "axis", "prompt", "cache", "token", "wasted", "lost", "wait", "used", "shared", "pick"]) {
+    color[key] = style.getPropertyValue(`--${key}`).trim();
+  }
+  const frame = getComputedStyle($("charts"));
+  const inner = $("charts").clientWidth - parseFloat(frame.paddingLeft) - parseFloat(frame.paddingRight);
+  left = inner > 560 ? 150 : 74;
+  width = Math.max(inner - left - RIGHT, 60);
+  drawLoad();
+  drawRoll();
+  drawCache();
+  showStep();
+  $("by-step").ariaPressed = !view.byTime;
+  $("by-time").ariaPressed = view.byTime;
+  $("all").ariaPressed = view.to - view.from >= (end(steps.length - 1) - start(0)) * 0.999;
+}
+
+// -- the selected step and the requests that are pointed at -----------------------------------------
+
+function cover(el, i) {
+  const x = Math.max(X(start(i)), left), w = Math.min(X(end(i)), left + width) - x;
+  el.hidden = w <= 0;
+  el.style.left = `${x - 1}px`;
+  el.style.width = `${Math.max(w, 2) + 1}px`;
+}
+
+function showStep() {
+  const s = steps[view.step];
+  for (const { band, veil } of Object.values(charts)) {
+    cover(band, s.i);
+    veil.hidden = !view.playing; // what is still to come is faded while the run is played
+    veil.style.left = `${X(end(s.i))}px`;
+  }
+  $("slider").value = s.i;
+  $("slider").ariaValueText = plain(words.step(s));
+  $("step").textContent = plain(words.step(s));
+  $("step").append(element("span", words.of(run.dropped + steps.length), "dim"));
+  $("step").lastChild.style.fontWeight = 400;
+  $("when").textContent = words.when(s, units);
+  write($("lead"), words.lead(s, engine));
+  $("says").replaceChildren(...describe(run, s.i, words).map(({ mark, text }) => {
+    const li = write(element("li"), text);
+    li.style.setProperty("--mark", { done: "var(--ink)", wait: "var(--wait)" }[mark] || `var(--${mark})`);
+    return li;
+  }));
+  drawMap();
+  showHot();
+}
+
+function select(i) {
+  view.step = Math.min(Math.max(i, 0), steps.length - 1);
+  const a = start(view.step), b = end(view.step), size = view.to - view.from;
+  if (a < view.from || b > view.to) {
+    show(a < view.from ? a - size * 0.1 : b - size * 0.9, size);
+    draw();
+  } else showStep();
+  follow();
+  if (!view.playing) {
+    address.set("step", steps[view.step].number);
+    try { history.replaceState(null, "", `#${address}`); } catch { /* a sandboxed frame has no address */ }
+  }
+}
+
+/** Scrolls the piano roll to the requests of the selected step if none of them is in sight. */
+function follow() {
+  const { box: el } = charts.roll;
+  const busy = steps[view.step].work.map((w) => lanes.get(w.r).top);
+  if (busy.length && !busy.some((y) => y >= el.scrollTop && y < el.scrollTop + el.clientHeight)) {
+    el.scrollTop = Math.min(...busy) - el.clientHeight / 4;
+  }
+}
+
+function play(on) {
+  clearInterval(view.playing);
+  view.playing = on && setInterval(() => {
+    if (view.step === steps.length - 1) play(false);
+    else select(view.step + 1);
+  }, 1000 / $("speed").value);
+  $("play").innerHTML = `<svg viewBox="0 0 16 16"><path d="${on ? "M3 2h4v12H3zM9 2h4v12H9z" : "M3 2v12l11-6z"}"/></svg>`;
+  showStep();
+}
+
+function showHot() {
+  const marked = new Set([...view.hot, view.picked].filter(Boolean));
+  charts.roll.box.querySelectorAll(".row").forEach((el) => el.remove());
+  for (const r of marked) {
+    const lane = lanes.get(r);
+    if (!lane) continue;
+    const el = element("i", "", "band row");
+    Object.assign(el.style, { left: 0, right: 0, top: `${lane.top}px`, height: `${lane.pitch}px`, bottom: "auto" });
+    charts.roll.box.prepend(el);
+  }
+  document.querySelectorAll(".name").forEach((el) => el.classList.toggle("on", [...marked].some((r) => name(r) === el.textContent)));
+  requests.forEach((r) => r.row.classList.toggle("on", r === view.picked));
+}
+
+function point(list) {
+  if (list.length === view.hot.length && list.every((r, k) => r === view.hot[k])) return;
+  view.hot = list;
+  drawMap();
+  showHot();
+}
+
+function pick(r, keep = false) {
+  view.picked = view.picked === r && !keep ? null : r;
+  drawMap();
+  showHot();
+}
+
+function tip(event, lines) {
+  const el = $("tip");
+  el.hidden = !lines;
+  if (!lines) return;
+  el.replaceChildren(...lines.map((line) => element("p", line)));
+  const { width: w, height: h } = el.getBoundingClientRect();
+  el.style.left = `${Math.min(event.clientX + 14, innerWidth - w - 8)}px`;
+  el.style.top = `${event.clientY + 18 + h > innerHeight ? event.clientY - h - 12 : event.clientY + 18}px`;
+}
+
+/** What a request did in a step, in a few words. */
+function deed(r, i) {
+  const s = steps[i], w = s.work.find((w) => w.r === r);
+  if (s.error && w) return words.lead(s, engine);
+  if (w) return w.decode ? words.tip.decode(w) : words.prompt(w);
+  if (r.lost.includes(i)) return words.tip.lost;
+  if (s.idle.includes(r)) return words.tip.idle;
+  return r.waits.some(([a, b]) => a <= i && i < b) ? words.tip.wait : "";
+}
+
+function watch(id, facts) {
+  const { box: el, hover } = charts[id];
+  el.onpointermove = (event) => {
+    const area = el.getBoundingClientRect(), x = event.clientX - area.left;
+    const inside = x >= left && x <= left + width;
+    const i = stepAt(x);
+    if (inside && event.buttons === 1) select(i);
+    hover.hidden = !inside;
+    if (inside) cover(hover, i);
+    const y = event.clientY - area.top + el.scrollTop;
+    const r = id === "roll" && [...lanes].find(([, lane]) => y >= lane.top && y < lane.top + lane.pitch)?.[0];
+    point(r ? [r] : []);
+    tip(event, r ? [longNames ? r.id : name(r), ...(inside ? [say`${words.step(steps[i])}${words.colon}${deed(r, i) || "–"}`] : [])]
+      : inside && facts && [words.step(steps[i]), ...facts(steps[i])]);
+  };
+  el.onpointerleave = () => {
+    hover.hidden = true;
+    point([]);
+    tip(null, null);
+  };
+  el.onpointerdown = (event) => {
+    const x = event.clientX - el.getBoundingClientRect().left;
+    if (x < left) return view.hot.length && pick(view.hot[0]);
+    play(false);
+    el.setPointerCapture(event.pointerId);
+    select(stepAt(x));
+  };
+  // The page scrolls as usual; pinching or Ctrl zooms, sideways or Shift moves along.
+  el.addEventListener("wheel", (event) => {
+    const aside = event.shiftKey ? event.deltaX || event.deltaY : event.deltaX;
+    if (event.ctrlKey) zoom(Math.exp(event.deltaY / 300), event.clientX - el.getBoundingClientRect().left);
+    else if (Math.abs(aside) > Math.abs(event.shiftKey ? 0 : event.deltaY)) {
+      show(view.from + (aside / width) * (view.to - view.from), view.to - view.from);
+      draw();
+    } else return;
+    event.preventDefault();
+  }, { passive: false });
+}
+
+// -- start ------------------------------------------------------------------------------------------
+
+writeAll();
+$("lang").onclick = () => {
+  words = words === WORDS.zh ? WORDS.en : WORDS.zh;
+  address.set("lang", words === WORDS.zh ? "zh" : "en");
+  writeAll();
+  draw();
+};
+
+if (steps.length) {
+  watch("load", (s) => (s.error ? [words.lead(s, engine)] : words.tip.load(s)));
+  watch("roll");
+  watch("cache", (s) => [words.tip.cache(s.counts, engine.num_blocks)]);
+  $("map").onpointermove = (event) => {
+    const area = $("map").getBoundingClientRect();
+    const b = drawMap.blockAt(event.clientX - area.left, event.clientY - area.top);
+    if (b < 0 || b >= engine.num_blocks) return $("map").onpointerleave();
+    const map = run.blocksAt(view.step);
+    const users = requests.filter((r) => map.tables.get(r.n)?.includes(b));
+    point(users);
+    tip(event, [words.tip.block(b), users.length ? words.tip.users(words.list(users, 0)) : map.cached.has(b) ? words.tip.cached : words.tip.empty]);
+  };
+  $("map").onpointerleave = () => {
+    point([]);
+    tip(null, null);
+  };
+
+  const move = (i) => { play(false); select(i); };
+  $("slider").max = steps.length - 1;
+  $("slider").oninput = (event) => move(+event.target.value);
+  $("first").onclick = () => move(0);
+  $("prev").onclick = () => move(view.step - 1);
+  $("next").onclick = () => move(view.step + 1);
+  $("last").onclick = () => move(steps.length - 1);
+  $("play").onclick = () => {
+    if (!view.playing && view.step === steps.length - 1) select(0);
+    play(!view.playing);
+  };
+  $("speed").onchange = () => { if (view.playing) play(true); };
+  $("by-step").onclick = () => setByTime(false);
+  $("by-time").onclick = () => setByTime(true);
+  $("in").onclick = () => zoom(0.6);
+  $("out").onclick = () => zoom(1 / 0.6);
+  $("all").onclick = () => { show(start(0), Infinity); draw(); follow(); };
+  document.onkeydown = (event) => {
+    const typing = event.target.matches?.("select, input"); // these have keys of their own
+    const id = { ArrowLeft: "prev", ArrowRight: "next", Home: "first", End: "last", " ": "play" }[event.key];
+    if (event.key === "Escape") { view.picked = null; showStep(); }
+    if (!id || typing || event.ctrlKey || event.metaKey || event.altKey) return;
+    event.preventDefault();
+    $(id).click();
+  };
+
+  const wanted = +address.get("step") - run.dropped - 1;
+  view.step = steps[wanted] ? wanted : mostEventful(run);
+  view.to = steps.length;
+  draw(); // measures the plot
+  if (width / steps.length < 4) show(view.step - width / 16, width / 8); // too many steps to see each of them
+  new ResizeObserver(() => { draw(); follow(); }).observe($("charts"));
+  matchMedia("(prefers-color-scheme: dark)").onchange = draw;
+}
+</script>
+<style>
+#tour { position: sticky; top: 0; z-index: 5; margin: 14px 0 6px; padding: 12px 16px; background: var(--surface);
+  border: 2px solid var(--token); border-radius: 10px; box-shadow: 0 6px 20px rgba(0, 0, 0, .1);
+  display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 4px 24px; align-items: center; }
+#tour h2 { font-size: 17px; line-height: 1.35; }
+#tour p { grid-column: 1; font-size: 15px; min-height: 45px; }
+#tour .go { grid-column: 2; grid-row: 1 / 3; display: flex; align-items: center; gap: 6px; }
+#tour .go .dim { min-width: 44px; text-align: center; font-variant-numeric: tabular-nums; }
+#tour button.main, #tour a.main { background: var(--token); color: #fff; border-color: transparent; }
+#tour a, .top a { display: inline-flex; align-items: center; height: 30px; padding: 0 10px; border-radius: 6px; color: inherit;
+  border: 1px solid var(--border); background: var(--surface); text-decoration: none; white-space: nowrap; }
+#tour a:hover, .top a:hover { border-color: var(--axis); }
+.top { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 6px; flex: none; }
+.ring { outline: 3px solid var(--pick); outline-offset: 5px; border-radius: 4px; }
+html { scroll-padding-top: calc(var(--tour, 0px) + 22px); }
+#now { top: calc(var(--tour, 0px) + 12px); }
+@media (max-width: 760px) {
+  header { flex-wrap: wrap; }
+  #tour { grid-template-columns: minmax(0, 1fr); padding: 10px 12px; }
+  #tour .go { grid-column: 1; grid-row: auto; flex-wrap: wrap; }
+  #tour p { min-height: 0; }
+}
+</style>
+<script>
+"use strict";
+// The guided tour.  It only presses the buttons of the page above: every number is from the recording.
+(() => {
+  const stops = [{"step": 1, "ring": "roll", "pick": null, "show": false, "links": [], "en": {"title": "Twelve requests share one small engine", "text": "This is a recording. Each row is a request, each column is a step, and in every step the engine computes one batch. This tour shows what it decided and why. Or close it and look around: drag the slider, click a request."}, "zh": {"title": "12 个请求，共用一个小引擎", "text": "这是一份录像。一行是一个请求，一列是一步，引擎每一步算一批。跟着导览，看它做了什么决定、为什么。也可以关掉导览自己看：拖动滑块，或者点一个请求。"}}, {"step": 1, "ring": "load", "pick": "chat-1", "show": false, "links": [], "en": {"title": "Every step has a limit", "text": "At most 80 tokens here. chat-1 arrives with 110, so 80 are read now and 30 in the next step. chat-2 arrived at the same time and has to wait."}, "zh": {"title": "每一步都有上限", "text": "这里一步最多算 80 个 token。chat-1 的提示词有 110 个，先读 80 个，剩下 30 个放到下一步。同时来的 chat-2 只好等。"}}, {"step": 2, "ring": "roll", "pick": "chat-2", "show": false, "links": [], "en": {"title": "The same beginning is read only once", "text": "chat-2 has the same system prompt as chat-1. 96 of its 118 tokens come out of the cache, the green part of its row. Only 22 are computed."}, "zh": {"title": "同样的开头只读一遍", "text": "chat-2 和 chat-1 用同一段系统提示词。它的 118 个 token 里有 96 个直接来自缓存，就是那一行的绿色部分，只需要算 22 个。"}}, {"step": 4, "ring": "load", "pick": null, "show": false, "links": [], "en": {"title": "Guessing ahead", "text": "A draft model guesses up to three tokens for each request, and the model checks them all at once. Here all six guesses were right, so two requests got eight tokens in one step. In the next step all six were wrong."}, "zh": {"title": "先猜，再核对", "text": "草稿模型替每个请求先猜最多三个 token，正式的模型一次核对完。这一步六个全猜对，两个请求一步拿到八个 token。下一步六个全猜错。"}}, {"step": 7, "ring": "roll", "pick": "report-1", "show": false, "links": [], "en": {"title": "A long prompt goes in pieces", "text": "report-1 has 330 tokens, four times the limit. It is read in five pieces, and the two chats get new tokens in every one of those steps. Read in one go, it would have made them wait."}, "zh": {"title": "长提示词分段读", "text": "report-1 有 330 个 token，是上限的四倍多。它分五段读完，每一步里另外两个对话照样拿到新的 token。要是一口气读完，它们就得等着。"}}, {"step": 23, "ring": "map", "pick": "code-1", "show": false, "links": [], "en": {"title": "Then the memory is full", "text": "All 41 blocks of the cache are in use. The batch could take one more request, but there is no room for what that request has to remember. So code-1 waits."}, "zh": {"title": "内存满了", "text": "缓存的 41 个块全在用。这一批还能再加一个请求，可是没有地方放它的上下文，code-1 只好等。"}}, {"step": 24, "ring": "now", "pick": "chat-4", "show": false, "links": [], "en": {"title": "Somebody has to go", "text": "report-1 needs more room and there is none. The engine takes the blocks of chat-4, which joined last, and puts it at the front of the queue."}, "zh": {"title": "有人要让位", "text": "report-1 还要地方，已经没有了。引擎收回 chat-4 的块，因为它加入得最晚，再把它排到队伍最前面。"}}, {"step": 28, "ring": "map", "pick": "chat-4", "show": false, "links": [], "en": {"title": "Back again, with most of its work", "text": "The freed blocks were not wiped. When chat-4 returns four steps later, 128 of its 157 tokens are still there, and only 29 are computed."}, "zh": {"title": "回来了，大部分还在", "text": "收回的块没有马上清空。四步之后 chat-4 回来，157 个 token 里还有 128 个在，只要算 29 个。"}}, {"step": 52, "ring": "figures", "pick": "chat-7", "show": false, "links": [], "en": {"title": "Who waited longest?", "text": "chat-7. It lost its place here, and 58 ms passed between two of its tokens. The page finds the longest pause by itself. The link under that number leads to the step that caused it."}, "zh": {"title": "谁停得最久？", "text": "chat-7。它在这一步让了位，两个 token 之间隔了 58 毫秒。最长的停顿是页面自己找出来的，点那个数字下面的链接，就能跳到造成它的那一步。"}}, {"step": 76, "ring": "roll", "pick": null, "show": false, "links": [{"href": "long-document.html", "en": "Watch that", "zh": "看那份录像", "main": true}], "en": {"title": "That was a toy. Now a real model", "text": "The model in this recording is tiny and its weights are random, so even the worst pause is short. With a real model on the same laptop, one long document makes eight people wait 2.9 seconds."}, "zh": {"title": "刚才是玩具，下面是真模型", "text": "这份录像里的模型很小，权重是随机的，所以最长也只停一小会儿。换成真的模型，在同一台笔记本上，一份长文档能让八个人一起等 2.9 秒。"}}];
+  const names = {"en": "What an LLM server does in every step: a guided replay", "zh": "大模型服务器每一步在做什么：带导览的回放"}; // the title of the browser tab
+  const say = (part) => (document.documentElement.lang.startsWith("zh") ? part.zh : part.en);
+  const make = (tag, text, props = {}) => Object.assign(document.createElement(tag), { textContent: text }, props);
+  const tour = make("section", "", { id: "tour" });
+  let at = 0, open = !/step=/.test(location.hash) || /tour=/.test(location.hash);
+
+  const top = make("div", "", { className: "top" }), again = make("button", ""), code = make("a", "GitHub", { href: "https://github.com/lu666by/nanoserve" });
+  const home = make("a", "", { href: "../" });
+  const lang = $("lang");
+  lang.replaceWith(top);
+  top.append(home, again, code, lang);
+  document.querySelector("header").after(tour);
+
+  const go = (k) => {
+    at = Math.min(Math.max(k, 0), stops.length - 1);
+    open = true;
+    const stop = stops[at];
+    play(false);
+    view.picked = requests.find((r) => r.id === stop.pick || r.n === stop.pick) || null;
+    select(stop.step - 1);
+    const inside = tour.contains(document.activeElement);
+    write();
+    if (inside) (tour.querySelector("button.main") || tour.querySelector("a")).focus({ preventScroll: true }); // the old button is gone
+    const el = $(stop.ring), box = el.getBoundingClientRect();
+    if (box.top < tour.offsetHeight + 20 || box.bottom > innerHeight) el.scrollIntoView({ block: "start", behavior: "smooth" });
+  };
+  const close = () => { open = false; view.picked = null; showStep(); write(); };
+
+  function write() {
+    document.title = say(names);
+    again.textContent = say({ en: "Guided tour", zh: "导览" });
+    again.hidden = open;
+    home.textContent = say({ en: "More", zh: "更多" });
+    tour.hidden = !open;
+    document.querySelectorAll(".ring").forEach((el) => el.classList.remove("ring"));
+    if (open) {
+      const stop = stops[at], last = at === stops.length - 1;
+      const go_ = make("div", "", { className: "go" });
+      go_.append(...(stop.links || []).map((l) => make("a", say(l), { href: l.href, className: l.main ? "main" : "" })));
+      go_.append(make("button", say({ en: "Back", zh: "上一站" }), { onclick: () => go(at - 1), disabled: !at }));
+      go_.append(make("span", `${at + 1} / ${stops.length}`, { className: "dim" }));
+      if (!last) go_.append(make("button", say({ en: "Next", zh: "下一站" }), { onclick: () => go(at + 1), className: "main" }));
+      go_.append(make("button", "×", { onclick: close, title: say({ en: "Close the tour", zh: "关掉导览" }) }));
+      tour.replaceChildren(make("h2", say(stop).title), make("p", say(stop).text), go_);
+      if (at || stop.show) $(stop.ring).classList.add("ring");
+    }
+    document.documentElement.style.setProperty("--tour", `${open ? tour.offsetHeight : 0}px`);
+  }
+  again.onclick = () => go(at);
+  lang.addEventListener("click", write);
+  addEventListener("resize", write);
+  if (open) {
+    view.picked = requests.find((r) => r.id === stops[0].pick || r.n === stops[0].pick) || null;
+    select(stops[0].step - 1);
+  }
+  write();
+})();
+</script>
+</body>
+</html>

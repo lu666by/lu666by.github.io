@@ -1,0 +1,47 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Three small open source tools for language models</title>
+<meta name="description" content="Check which model an API really serves, watch an LLM server decide step by step, find the line that broke the prompt cache.">
+<link rel="canonical" href="https://lu666by.github.io/">
+<meta property="og:type" content="website">
+<meta property="og:title" content="Three small open source tools for language models">
+<meta property="og:description" content="Check which model an API really serves, watch an LLM server decide step by step, find the line that broke the prompt cache.">
+<meta property="og:url" content="https://lu666by.github.io/">
+<meta property="og:image" content="https://lu666by.github.io/assets/nanoserve-social.png">
+<meta name="twitter:card" content="summary_large_image">
+<style>
+:root { color-scheme: light dark; --bg: #fff; --fg: #1f2328; --dim: #59636e; --line: #d9dfe5; --link: #1f66c1; }
+@media (prefers-color-scheme: dark) { :root { --bg: #15171a; --fg: #e6e8eb; --dim: #9aa4ae; --line: #30363d; --link: #79b0f5; } }
+* { box-sizing: border-box; margin: 0; }
+body { background: var(--bg); color: var(--fg); font: 17px/1.6 system-ui, -apple-system, "Segoe UI", Roboto, "PingFang SC", "Microsoft YaHei", sans-serif; }
+html[lang=en] body [lang=zh-CN], html[lang=zh-CN] body [lang=en] { display: none !important; }
+header, main { max-width: 1080px; margin: 0 auto; padding: 0 24px; }
+header { display: flex; justify-content: space-between; align-items: center; padding-top: 28px; }
+header b { font-size: 18px; } button { font: inherit; font-size: 15px; color: inherit; background: none; border: 1px solid var(--line); border-radius: 7px; padding: 4px 12px; cursor: pointer; }
+h1 { font-size: 40px; line-height: 1.2; letter-spacing: -.02em; margin: 40px 0 8px; max-width: 18em; }
+section { display: grid; grid-template-columns: 1fr 1fr; gap: 36px; align-items: center; padding: 36px 0; border-top: 1px solid var(--line); } section:first-of-type { margin-top: 36px; }
+.pic img { display: block; width: 100%; height: auto; border: 1px solid var(--line); border-radius: 12px; }
+.name { color: var(--dim); font-size: 15px; } h2 { font-size: 25px; line-height: 1.3; letter-spacing: -.01em; margin: 2px 0 8px; }
+.links { display: flex; flex-wrap: wrap; gap: 6px 18px; margin-top: 14px; } .links a { color: var(--link); text-underline-offset: 3px; }
+@media (max-width: 760px) { section { grid-template-columns: 1fr; gap: 18px; padding: 28px 0; } h1 { font-size: 31px; } }
+</style>
+</head>
+<body>
+<header><b>lu666by</b><button id="lang"></button></header>
+<main>
+<h1 lang="en">Three small open source tools for people who work with language models</h1><h1 lang="zh-CN">给用大模型的人写的三个开源小工具</h1>
+<section><a class="pic" lang="en" href="whichmodel/"><img src="assets/whichmodel-animals-en.png" alt="" width="2400" height="1350" loading="lazy"></a><a class="pic" lang="zh-CN" href="whichmodel/zh.html"><img src="assets/whichmodel-animals-zh.png" alt="" width="2400" height="1350" loading="lazy"></a><div><p class="name">whichmodel</p><h2 lang="en">Is the API really serving the model you pay for?</h2><h2 lang="zh-CN">你买的 API，背后真的是那个模型吗？</h2><p lang="en">Every model has favourite answers, its own way of counting tokens, and a limit on how much it reads. whichmodel compares them with the real model and writes a report with the evidence.</p><p lang="zh-CN">每个模型都有爱说的话，有自己数 token 的办法，也有能读多长的上限。whichmodel 拿这些和真模型对比，写成一份带证据的报告。</p><p class="links"><a href="whichmodel/" lang="en">Sample report</a><a href="whichmodel/zh.html" lang="zh-CN">示例报告</a><a href="posts/favourite-answers.html"><span lang="en">Article</span><span lang="zh-CN">文章（英文）</span></a><a href="https://github.com/lu666by/whichmodel">GitHub</a></p></div></section>
+<section><a class="pic" lang="en" href="nanoserve/"><img src="assets/nanoserve-pause-en.png" alt="" width="2400" height="1350" loading="lazy"></a><a class="pic" lang="zh-CN" href="nanoserve/"><img src="assets/nanoserve-pause-zh.png" alt="" width="2400" height="1350" loading="lazy"></a><div><p class="name">nanoserve</p><h2 lang="en">Watch an LLM server decide, step by step</h2><h2 lang="zh-CN">看一台大模型服务器怎么一步步做决定</h2><p lang="en">A small inference engine in plain PyTorch that writes down every decision: who is computed, who waits and why, who is thrown out when the memory is full.</p><p lang="zh-CN">用纯 PyTorch 写的小推理引擎，每个决定都记下来：这一步算谁、谁在等、为什么等、内存不够时谁让位。</p><p class="links"><a href="nanoserve/"><span lang="en">Guided replay</span><span lang="zh-CN">带导览的回放</span></a><a href="nanoserve/long-document.html"><span lang="en">A long document arrives</span><span lang="zh-CN">来了一份长文档</span></a><a href="posts/long-document.html"><span lang="en">Article</span><span lang="zh-CN">文章（英文）</span></a><a href="https://github.com/lu666by/nanoserve">GitHub</a></p></div></section>
+<section><a class="pic" lang="en" href="cachetap/"><img src="assets/cachetap-time-en.png" alt="" width="2400" height="1350" loading="lazy"></a><a class="pic" lang="zh-CN" href="cachetap/"><img src="assets/cachetap-time-zh.png" alt="" width="2400" height="1350" loading="lazy"></a><div><p class="name">cachetap</p><h2 lang="en">Find the line that broke the prompt cache</h2><h2 lang="zh-CN">找出是哪一行弄坏了提示词缓存</h2><p lang="en">One changed line near the top of a prompt, and everything behind it is paid for again. cachetap shows which line, what it cost, and the cheapest fix.</p><p lang="zh-CN">提示词开头改一行，后面全部重新付费。cachetap 告诉你是哪一行、多花了多少钱、怎么改最省。</p><p class="links"><a href="cachetap/"><span lang="en">Sample report</span><span lang="zh-CN">示例报告（英文）</span></a><a href="posts/broken-prompt-caches.html"><span lang="en">Article</span><span lang="zh-CN">文章（英文）</span></a><a href="https://github.com/lu666by/cachetap">GitHub</a></p></div></section>
+</main>
+<script>
+const root = document.documentElement, button = document.getElementById("lang");
+const set = (l) => { root.lang = l; button.textContent = l === "en" ? "中文" : "English"; };
+set(location.hash === "#zh" || (location.hash !== "#en" && navigator.language.startsWith("zh")) ? "zh-CN" : "en");
+button.onclick = () => set(root.lang === "en" ? "zh-CN" : "en");
+</script>
+</body>
+</html>

@@ -1,0 +1,111 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Five public bug reports about broken prompt caches, and what they have in common</title>
+<meta name="description" content="When prompt caching breaks, nothing tells you except the bill. Five public reports with one cause.">
+<link rel="canonical" href="https://lu666by.github.io/posts/broken-prompt-caches.html">
+<meta property="og:type" content="website">
+<meta property="og:title" content="Five public bug reports about broken prompt caches, and what they have in common">
+<meta property="og:description" content="When prompt caching breaks, nothing tells you except the bill. Five public reports with one cause.">
+<meta property="og:url" content="https://lu666by.github.io/posts/broken-prompt-caches.html">
+<meta property="og:image" content="https://lu666by.github.io/assets/cachetap-time-en.png">
+<meta name="twitter:card" content="summary_large_image">
+<style>
+:root { color-scheme: light dark; --bg: #fff; --fg: #1f2328; --dim: #59636e; --line: #d9dfe5; --wash: #f6f8fa; --link: #1f66c1; }
+@media (prefers-color-scheme: dark) { :root { --bg: #15171a; --fg: #e6e8eb; --dim: #9aa4ae; --line: #30363d; --wash: #1e2126; --link: #79b0f5; } }
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--bg); color: var(--fg); font: 18px/1.65 system-ui, -apple-system, "Segoe UI", Roboto, "PingFang SC", "Microsoft YaHei", sans-serif; }
+main, nav, footer { max-width: 740px; margin: 0 auto; padding: 0 22px; }
+nav { display: flex; gap: 18px; padding-top: 22px; font-size: 15px; } nav a { color: var(--dim); text-decoration: none; } nav a:hover { color: var(--fg); } nav a:first-child { margin-right: auto; font-weight: 600; color: var(--fg); }
+h1 { font-size: 38px; line-height: 1.2; letter-spacing: -.02em; margin: 44px 0 26px; } h2 { font-size: 25px; line-height: 1.3; letter-spacing: -.01em; margin: 44px 0 10px; }
+p, ul, ol, table, pre, figure { margin: 0 0 20px; } li { margin: 6px 0; } a { color: var(--link); text-underline-offset: 3px; }
+figure { margin: 28px -60px; } figure img { display: block; width: 100%; height: auto; border: 1px solid var(--line); border-radius: 10px; }
+code { font: .86em/1.5 ui-monospace, "Cascadia Mono", Consolas, Menlo, monospace; background: var(--wash); border-radius: 5px; padding: 2px 5px; overflow-wrap: anywhere; }
+pre { background: var(--wash); border: 1px solid var(--line); border-radius: 10px; padding: 14px 18px; overflow-x: auto; } pre code { background: none; padding: 0; overflow-wrap: normal; }
+.scroll { overflow-x: auto; margin: 0 0 20px; } table { border-collapse: collapse; width: 100%; margin: 0; font-size: 16px; font-variant-numeric: tabular-nums; } th, td { text-align: left; padding: 8px 10px; border-bottom: 1px solid var(--line); } th { color: var(--dim); font-weight: 500; } th:first-child, td:first-child { padding-left: 0; }
+main > p:last-child { color: var(--dim); font-size: 16px; border-top: 1px solid var(--line); margin-top: 44px; padding-top: 18px; }
+footer { color: var(--dim); font-size: 15px; padding-bottom: 60px; } footer a { color: inherit; }
+@media (max-width: 880px) { figure { margin: 24px 0; } } @media (max-width: 560px) { body { font-size: 17px; } h1 { font-size: 30px; margin-top: 30px; } }
+</style>
+</head>
+<body>
+<nav><a href="../">lu666by</a><a href="https://github.com/lu666by/cachetap">cachetap on GitHub</a></nav>
+<main>
+<h1>Five public bug reports about broken prompt caches, and what they have in common</h1>
+<p>Prompt caching is the easiest way to pay less for a language model. On Claude Opus 5.6, a million input tokens cost $0.20 when they are read from the cache, and $5.00 when they have to be written to it again. That is a factor of 25.</p>
+<p>When it breaks, nothing tells you. The request succeeds and the answer is right. Only the bill is different. I collected five bug reports from GitHub, all open at the time of writing, from five different projects. They have the same cause.</p>
+<h2>The rule</h2>
+<p>A cache holds the beginning of a prompt, in a fixed order: tool definitions, system prompt, messages. The next request is compared from the start, and at the first difference the cache ends. Everything behind it is new.</p>
+<p>So it doesn&rsquo;t matter how much you change. It matters how early.</p>
+<h2>1. The time in the system prompt</h2>
+<p><a href="https://github.com/langchain-ai/react-agent/issues/123">langchain-ai/react-agent #123</a></p>
+<p>This agent template writes the current time into the system prompt on every call to the model, down to the microsecond. The reporter replayed 13 model calls against the live Claude API:</p>
+<figure><img src="../assets/cachetap-time-en.png" alt="Input cost of the same 13 model calls: 100% without caching, 124% with caching and the time in the system prompt, 51% with the time moved to the end of the newest message." width="2400" height="1350" loading="lazy"></figure>
+
+<div class="scroll"><table>
+<thead>
+<tr>
+<th></th>
+<th style="text-align: right;">read from the cache</th>
+<th style="text-align: right;">input cost</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>no caching</td>
+<td style="text-align: right;">0%</td>
+<td style="text-align: right;">100%</td>
+</tr>
+<tr>
+<td>caching switched on</td>
+<td style="text-align: right;">0%</td>
+<td style="text-align: right;">124%</td>
+</tr>
+<tr>
+<td>caching, with the time at the end of the latest user message</td>
+<td style="text-align: right;">64%</td>
+<td style="text-align: right;">51%</td>
+</tr>
+</tbody>
+</table></div>
+<p>Caching made it more expensive because writing to the cache costs 25% more than plain input. Every call wrote, and no call ever read.</p>
+<h2>2. A default date in a tool description</h2>
+<p><a href="https://github.com/paypal/agent-toolkit/issues/120">paypal/agent-toolkit #120</a></p>
+<p>The tool <code>list_transactions</code> has a start date and an end date. Their defaults, 31 days ago and now, are worked out when the tool&rsquo;s description is built, down to the millisecond. So the list of tools is different every time somebody asks for it. Tools come first in a prompt, and the 28 tools of this server are about 9,600 tokens.</p>
+<p>The reporter suggests taking the defaults out of the description and applying them when the tool is called.</p>
+<h2>3. Tools in another order after a reload</h2>
+<p><a href="https://github.com/earendil-works/pi/issues/12547">earendil-works/pi #12547</a></p>
+<p>In this coding agent, <code>/reload</code> can change the order of the tools in the system prompt although no code has changed, because one extension registers its tools a little later. The first request after the reload read 35,057 tokens from the cache and wrote 83,089, so 30% was read. With a fixed order it read 116,383 and wrote 1,183, which is 99%.</p>
+<h2>4. A tool that comes and goes</h2>
+<p><a href="https://github.com/BerriAI/litellm/issues/60516">BerriAI/litellm #60516</a></p>
+<p>A feature that compresses the context adds a tool to the list, but only in the turns that need it. When the tool appears, the list has changed, and the whole prompt misses. When it disappears, the same happens again.</p>
+<p>The reporter&rsquo;s fix is to send it always. That costs about 158 tokens per turn, and the cache stays warm.</p>
+<h2>5. A path that is new in every session</h2>
+<p><a href="https://github.com/anthropics/claude-code/issues/117085">anthropics/claude-code #117085</a></p>
+<p>According to this report, with the Bash sandbox switched on, the prompt names the session&rsquo;s own temporary folder, and the path contains the session&rsquo;s ID. Within a conversation this does no harm. But every new session has to write the cache again from there on, which hurts most if you start one session per job.</p>
+<h2>What they have in common</h2>
+<p>In all five, something that changes stands in front of something that doesn&rsquo;t.</p>
+<ul>
+<li>Put times, IDs and counters at the end of the newest message, and leave them alone once they are there.</li>
+<li>Use one set of tools in one order for a whole conversation. Carrying a tool that you rarely need is often cheaper than adding it later.</li>
+<li>Keep computed values out of tool descriptions.</li>
+</ul>
+<h2>How to check your own program</h2>
+<p>Look at the usage in the responses: <code>cache_read_input_tokens</code> for Claude, <code>cached_tokens</code> for OpenAI. From the second turn of a conversation on, most of the prompt should be read.</p>
+<p>If it isn&rsquo;t, save two requests in a row, complete, and look for the first place where they differ. That is your line.</p>
+<p>Doing this by hand is tedious, so I wrote <a href="https://github.com/lu666by/cachetap">cachetap</a>. It is a proxy on your own computer, and your code stays as it is:</p>
+<pre><code class="language-bash">uvx cachetap demo                     # needs no key
+uvx cachetap run -- python agent.py   # around a program of yours
+</code></pre>
+<p>It compares every request with the one before, and prints the old and the new text with the price of the miss. <code>cachetap plan</code> then replays the recorded requests under the documented caching rules and works out which change saves most.</p>
+<figure><img src="../assets/cachetap-run.png" alt="Output of cachetap demo: request 6 misses the cache because a timestamp changed in the system prompt." width="1804" height="1030" loading="lazy"></figure>
+
+<p>I tried the first case on a small open model on my laptop, too. With the time in the system prompt, 1.6% of the prompt came from the cache, and the first word took 2.7 to 3 seconds. With the time in the newest message it was 82.5%, and less than 0.2 seconds.</p>
+<p>One limit you should know: the rules come from the documentation of Claude and OpenAI, and I haven&rsquo;t checked them with a real account yet. The plan shows how far they are from your bill. If you want forecasts that were checked on the live Claude API, look at cacheplan, by the author of the first report. prefixwise reads the logs that Claude Code and Codex write anyway. And both Claude and OpenAI have cache diagnostics of their own, with nothing to install.</p>
+<p><em>This article was written with the help of AI. All five reports are public. If a number here differs from the report, trust the report.</em></p>
+</main>
+<footer><p>Other articles</p><ul><li><a href="favourite-answers.html">GPT-5.4 says otter, Claude Opus 4.8 says dog: telling models apart by their favourite answers</a></li><li><a href="long-document.html">Why your answer stops when somebody else sends a long document</a></li></ul></footer>
+</body>
+</html>

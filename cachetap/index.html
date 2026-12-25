@@ -1,0 +1,98 @@
+<!DOCTYPE html><html lang=en><head><meta charset=utf-8>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Sample report: where the prompt cache broke, and what it cost</title>
+<meta name="description" content="Thirteen requests of a coding agent: which of them missed the cache, why, and what that cost.">
+<link rel="canonical" href="https://lu666by.github.io/cachetap/">
+<meta property="og:type" content="website">
+<meta property="og:title" content="Sample report: where the prompt cache broke, and what it cost">
+<meta property="og:description" content="Thirteen requests of a coding agent: which of them missed the cache, why, and what that cost.">
+<meta property="og:url" content="https://lu666by.github.io/cachetap/">
+<meta property="og:image" content="https://lu666by.github.io/assets/cachetap-social.png">
+<meta name="twitter:card" content="summary_large_image"><style>
+:root { color-scheme: light dark; --read: #2f9e44; --write: #e8a317; --new: #8a8f98; --miss: #e03131; --cost: #4c6ef5;
+  --good: #237a35; --bad: #c92a2a; --link: #3b5bdb;
+  --fg: #1b1d21; --muted: #6b7079; --line: #e3e5e8; --bg: #ffffff; --panel: #f6f7f9; }
+@media (prefers-color-scheme: dark) { :root { --read: #26843a; --write: #ce8e0e;
+  --good: #51cf66; --bad: #ff6b6b; --link: #91a7ff;
+  --fg: #e6e7ea; --muted: #9a9fa8; --line: #2c2f35; --bg: #131417; --panel: #1b1d21; } }
+* { box-sizing: border-box; }
+body { margin: 0; font: 14px/1.5 system-ui, -apple-system, "Segoe UI", sans-serif; color: var(--fg);
+  background: var(--bg); }
+main { max-width: 1180px; margin: 0 auto; padding: 32px 24px 64px; }
+h1 { font-size: 20px; margin: 0 0 4px; } h2 { font-size: 15px; margin: 32px 0 10px; }
+h3 { font-size: 14px; margin: 20px 0 4px; } h3 .muted { font-weight: 400; } p { margin: 6px 0 10px; max-width: 78ch; }
+code { font: 12px ui-monospace, Consolas, monospace; background: var(--panel); border-radius: 4px; padding: 1px 4px;
+  overflow-wrap: anywhere; }
+a { color: var(--link); }
+.muted { color: var(--muted); }
+.wide { overflow-x: auto; }
+.tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 12px; margin-top: 20px; }
+.tile { background: var(--panel); border-radius: 8px; padding: 12px 14px; }
+.tile b { display: block; font-size: 22px; font-variant-numeric: tabular-nums; }
+table { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; }
+th, td { text-align: left; padding: 6px 8px; border-bottom: 1px solid var(--line); vertical-align: top; }
+th { font-weight: 600; color: var(--muted); font-size: 12px; }
+td.n, th.n { text-align: right; white-space: nowrap; }
+.cost { width: 34%; } .cost i { display: inline-block; height: 10px; border-radius: 0 4px 4px 0; background: var(--cost);
+  margin-right: 6px; min-width: 2px; }
+.model { white-space: nowrap; max-width: 24ch; overflow: hidden; text-overflow: ellipsis; }
+.status { font-weight: 600; font-size: 12px; text-transform: uppercase; }
+.hit { color: var(--good); } .miss, .partial, .error { color: var(--bad); } .cold, .uncached, .skipped { color: var(--muted); }
+pre { margin: 6px 0 0; white-space: pre-wrap; word-break: break-word; font: 12px/1.45 ui-monospace, Consolas, monospace; }
+.del { color: var(--bad); } .add { color: var(--good); }
+details summary { cursor: pointer; }
+svg { display: block; } svg text { fill: var(--muted); font-size: 11px; }
+.legend span { display: inline-block; margin-right: 14px; }
+.legend i { display: inline-block; width: 10px; height: 10px; border-radius: 2px; margin-right: 5px; vertical-align: -1px; }
+@media (max-width: 760px) { main { padding: 20px 14px 48px; } table { display: block; overflow-x: auto; }
+  .text { min-width: 220px; } }
+</style></head><body><style>#from{font:14px/1.5 system-ui,-apple-system,"Segoe UI","Microsoft YaHei",sans-serif;display:flex;flex-wrap:wrap;gap:4px 18px;align-items:center;padding:10px 32px;background:#f0f3f6;color:#1f2328;border-bottom:1px solid #d9dfe5}
+#from span{margin-right:auto}#from a{color:#1f66c1;text-underline-offset:3px}#from code{background:none;padding:0;font:13px ui-monospace,Consolas,monospace}@media(prefers-color-scheme:dark){#from{background:#22262b;color:#e6e8eb;border-color:#30363d}#from a{color:#79b0f5}}@media(max-width:640px){#from{padding:10px 14px}}</style><div id="from"><span>A sample report, written by <code>cachetap html</code> after <code>uvx cachetap demo</code>. The agent and the API in it are made up.</span><a href="../posts/broken-prompt-caches.html">Article</a><a href="https://github.com/lu666by/cachetap">GitHub</a></div><main>
+<h1>cachetap report</h1>
+<div class="muted">2026-12-25 08:59 → 2026-12-25 09:14 · cachetap-demo.db</div>
+<div class="tiles">
+<div class=tile><span class=muted>requests</span><b>13</b></div>
+<div class=tile><span class=muted>read from cache</span><b>49.1%</b></div>
+<div class=tile><span class=muted>cost</span><b>$0.9694</b></div>
+<div class=tile><span class=muted>lost to misses</span><b class="miss">$0.5938</b></div>
+<div class=tile><span class=muted>misses explained</span><b>4</b></div>
+</div>
+<h2>Prompt tokens per request</h2>
+<div class="legend muted"><span><i style="background:var(--read)"></i>read from cache</span><span><i style="background:var(--write)"></i>written to cache</span><span><i style="background:var(--new)"></i>not cached</span><span><i style="background:var(--miss);border-radius:50%"></i>miss, and what it cost</span></div>
+<div class="wide"><svg width="860" height="220" role="img" aria-label="prompt tokens per request"><line x1="48" y1="198" x2="860" y2="198" stroke="var(--line)"/><text x="44" y="32" text-anchor="end">39,505</text><text x="44" y="198" text-anchor="end">0</text><g><title>#1 cold: read 0, wrote 1,115, new 0</title><rect x="52.0" y="193.2" width="54.4" height="4.8" fill="var(--write)"/><text x="79.2" text-anchor="middle" y="216">#1</text></g><g><title>#2 hit: read 1,115, wrote 971, new 0</title><rect x="114.2" y="193.2" width="54.4" height="4.8" fill="var(--read)"/><rect x="114.2" y="189.0" width="54.4" height="4.2" fill="var(--write)"/><text x="141.3" text-anchor="middle" y="216">#2</text></g><g><title>#3 hit: read 2,086, wrote 5,932, new 0</title><rect x="176.3" y="189.0" width="54.4" height="9.0" fill="var(--read)"/><rect x="176.3" y="163.5" width="54.4" height="25.5" fill="var(--write)"/><text x="203.5" text-anchor="middle" y="216">#3</text></g><g><title>#4 hit: read 8,018, wrote 5,464, new 0</title><rect x="238.5" y="163.5" width="54.4" height="34.5" fill="var(--read)"/><rect x="238.5" y="140.0" width="54.4" height="23.5" fill="var(--write)"/><text x="265.7" text-anchor="middle" y="216">#4</text></g><g><title>#5 hit: read 13,482, wrote 1,347, new 0</title><rect x="300.6" y="140.0" width="54.4" height="58.0" fill="var(--read)"/><rect x="300.6" y="134.2" width="54.4" height="5.8" fill="var(--write)"/><text x="327.8" text-anchor="middle" y="216">#5</text></g><g><title>#6 miss: read 0, wrote 18,313, new 0 — a timestamp changed in `system[0]`, character 86 (compared with #5)</title><rect x="362.8" y="119.2" width="54.4" height="78.8" fill="var(--write)"/><circle cx="390.0" cy="114.2" r="2.6" fill="var(--miss)"/><text x="390.0" text-anchor="middle" y="107.2" style="fill:var(--fg)">$0.0853</text><text x="390.0" text-anchor="middle" y="216">#6</text></g><g><title>#7 hit: read 18,313, wrote 7,965, new 0</title><rect x="424.9" y="119.2" width="54.4" height="78.8" fill="var(--read)"/><rect x="424.9" y="84.9" width="54.4" height="34.3" fill="var(--write)"/><text x="452.1" text-anchor="middle" y="216">#7</text></g><g><title>#8 miss: read 0, wrote 26,491, new 0 — a timestamp changed in `system[0]`, character 89 (compared with #7)</title><rect x="487.1" y="84.0" width="54.4" height="114.0" fill="var(--write)"/><circle cx="514.3" cy="79.0" r="2.6" fill="var(--miss)"/><text x="514.3" text-anchor="middle" y="72.0" style="fill:var(--fg)">$0.1512</text><text x="514.3" text-anchor="middle" y="216">#8</text></g><g><title>#9 hit: read 26,491, wrote 971, new 0</title><rect x="549.2" y="84.0" width="54.4" height="114.0" fill="var(--read)"/><rect x="549.2" y="79.8" width="54.4" height="4.2" fill="var(--write)"/><text x="576.4" text-anchor="middle" y="216">#9</text></g><g><title>#10 miss: read 0, wrote 33,676, new 0 — a timestamp changed in `system[0]`, character 89 (compared with #9)</title><rect x="611.4" y="53.1" width="54.4" height="144.9" fill="var(--write)"/><circle cx="638.6" cy="48.1" r="2.6" fill="var(--miss)"/><text x="638.6" text-anchor="middle" y="41.1" style="fill:var(--fg)">$0.1579</text><text x="638.6" text-anchor="middle" y="216">#10</text></g><g><title>#11 hit: read 33,676, wrote 1,005, new 0</title><rect x="673.5" y="53.1" width="54.4" height="144.9" fill="var(--read)"/><rect x="673.5" y="48.8" width="54.4" height="4.3" fill="var(--write)"/><text x="700.7" text-anchor="middle" y="216">#11</text></g><g><title>#12 miss: read 0, wrote 34,736, new 0 — the entry #11 cached expired: last used 11m 54s before this request, TTL 5m</title><rect x="735.7" y="48.5" width="54.4" height="149.5" fill="var(--write)"/><circle cx="762.9" cy="43.5" r="2.6" fill="var(--miss)"/><text x="762.9" text-anchor="middle" y="36.5" style="fill:var(--fg)">$0.1995</text><text x="762.9" text-anchor="middle" y="216">#12</text></g><g><title>#13 hit: read 34,736, wrote 4,769, new 0</title><rect x="797.8" y="48.5" width="54.4" height="149.5" fill="var(--read)"/><rect x="797.8" y="28.0" width="54.4" height="20.5" fill="var(--write)"/><text x="825.0" text-anchor="middle" y="216">#13</text></g></svg></div>
+<h2>Where the cache fell short</h2><table><tr><th>cause</th><th class=n>requests</th><th class=n>lost</th><th>fix</th></tr>
+<tr><td>a timestamp changed in <code>system[0]</code><div class=muted><a href="#r6">#6</a> <a href="#r8">#8</a> <a href="#r10">#10</a></div></td><td class=n>3</td><td class="n miss">$0.3943</td><td class=text>Keep dates and times out of the cached prefix: put them in the newest message, after the last cache breakpoint, and leave them there in later requests.</td></tr>
+<tr><td>cache entry expired between requests<div class=muted><a href="#r12">#12</a></div></td><td class=n>1</td><td class="n miss">$0.1995</td><td class=text>Keep requests that share this prefix less than the TTL apart; for 5-60 minute gaps use &quot;ttl&quot;: &quot;1h&quot;, or re-send the prompt with max_tokens: 0 shortly before the entry expires.</td></tr>
+</table>
+<h2>What to change</h2>
+<h3>claude-opus-5 <span class=muted>· 13 requests to 127.0.0.1:3965</span></h3><p class=muted>Replayed as it was, the rules give $0.9612; the bill says $0.9612.</p>
+<table><tr><th>step</th><th>the prompts cost</th><th class=n>saved</th></tr>
+<tr><td class=text>as it was</td><td class="cost"><i style="width:60.0%"></i>$0.9612</td><td></td></tr>
+<tr><td class=text>1. take the time out of <code>system[0]</code><div class=muted><code>system[0]</code>: take out “Current time: 2026-12-25 09:14”</div><div class=muted>if the model needs it, state it at the end of the newest user message, as a text block of its own, when it has changed, and leave it there in later requests</div></td><td class="cost"><i style="width:35.4%"></i>$0.5677</td><td class=n>$0.3935<div class=muted>41%</div></td></tr>
+<tr><td class=text>2. keep the cache entries for an hour<div class=muted>every <code>cache_control</code>: set <code>&quot;ttl&quot;: &quot;1h&quot;</code></div></td><td class="cost"><i style="width:32.2%"></i>$0.5163</td><td class=n>$0.0514<div class=muted>5%</div></td></tr>
+</table><p>Together the prompts cost $0.4449 less, or 46%. The output stays at $0.0082.</p>
+<p>Keeping cache entries for an hour instead of 5 minutes saves $0.0514: 1 of 13 requests came 5 minutes to an hour after the one they go on from.</p>
+<p class=muted>Costs are what the same prompts, sent at the same times, would have cost by the provider&#x27;s rules. The model&#x27;s answers may change with the prompts.</p>
+<h2>By model</h2><table><tr><th>model</th><th class=n>requests</th><th class=n>prompt tokens</th><th class=n>read from cache</th><th class=n>cost</th><th class=n>lost</th></tr>
+<tr><td>claude-opus-5</td><td class=n>13</td><td class=n>280,672</td><td class=n>49.1%</td><td class=n>$0.9694</td><td class=n>$0.5938</td></tr>
+</table>
+<h2>Requests</h2><table><tr><th>#</th><th>time</th><th>model</th><th>status</th><th class=n>read</th><th class=n>written</th><th class=n>not cached</th><th class=n>cost</th><th>why</th></tr>
+<tr id="r1"><td>1</td><td>08:59:05</td><td class=model title="claude-opus-5">claude-opus-5</td><td class="status cold">cold</td><td class=n>0</td><td class=n>1,115</td><td class=n>0</td><td class=n>$0.0076</td><td class=text>first request with this prefix: wrote 1,115 tokens to the cache</td></tr>
+<tr id="r2"><td>2</td><td>08:59:14</td><td class=model title="claude-opus-5">claude-opus-5</td><td class="status hit">hit</td><td class=n>1,115</td><td class=n>971</td><td class=n>0</td><td class=n>$0.0073</td><td class=text>read 1,115 of 2,086 prompt tokens from the cache (#1&#x27;s entry)</td></tr>
+<tr id="r3"><td>3</td><td>08:59:26</td><td class=model title="claude-opus-5">claude-opus-5</td><td class="status hit">hit</td><td class=n>2,086</td><td class=n>5,932</td><td class=n>0</td><td class=n>$0.0387</td><td class=text>read 2,086 of 8,018 prompt tokens from the cache (#2&#x27;s entry)</td></tr>
+<tr id="r4"><td>4</td><td>08:59:41</td><td class=model title="claude-opus-5">claude-opus-5</td><td class="status hit">hit</td><td class=n>8,018</td><td class=n>5,464</td><td class=n>0</td><td class=n>$0.0387</td><td class=text>read 8,018 of 13,482 prompt tokens from the cache (#3&#x27;s entry)</td></tr>
+<tr id="r5"><td>5</td><td>08:59:55</td><td class=model title="claude-opus-5">claude-opus-5</td><td class="status hit">hit</td><td class=n>13,482</td><td class=n>1,347</td><td class=n>0</td><td class=n>$0.0158</td><td class=text>read 13,482 of 14,829 prompt tokens from the cache (#4&#x27;s entry)</td></tr>
+<tr id="r6"><td>6</td><td>09:00:09</td><td class=model title="claude-opus-5">claude-opus-5</td><td class="status miss">miss</td><td class=n>0</td><td class=n>18,313</td><td class=n>0</td><td class=n>$0.1151</td><td class=text><details><summary>a timestamp changed in <code>system[0]</code>, character 86 (compared with #5)</summary><pre><span class="del">- …e code of a web shop.⏎Current time: 2026-12-25 08:59⏎⏎Cart: amounts are kept in cents, as integers, …</span>
+<span class="add">+ …e code of a web shop.⏎Current time: 2026-12-25 09:00⏎⏎Cart: amounts are kept in cents, as integers, …</span></pre><div class="muted">fix: Keep dates and times out of the cached prefix: put them in the newest message, after the last cache breakpoint, and leave them there in later requests.</div></details><div class="miss">≈$0.0853 lost · a timestamp changed</div></td></tr>
+<tr id="r7"><td>7</td><td>09:00:33</td><td class=model title="claude-opus-5">claude-opus-5</td><td class="status hit">hit</td><td class=n>18,313</td><td class=n>7,965</td><td class=n>0</td><td class=n>$0.0596</td><td class=text>read 18,313 of 26,278 prompt tokens from the cache (#6&#x27;s entry)</td></tr>
+<tr id="r8"><td>8</td><td>09:01:06</td><td class=model title="claude-opus-5">claude-opus-5</td><td class="status miss">miss</td><td class=n>0</td><td class=n>26,491</td><td class=n>0</td><td class=n>$0.1662</td><td class=text><details><summary>a timestamp changed in <code>system[0]</code>, character 89 (compared with #7)</summary><pre><span class="del">- …ode of a web shop.⏎Current time: 2026-12-25 09:00⏎⏎Cart: amounts are kept in cents, as integers, …</span>
+<span class="add">+ …ode of a web shop.⏎Current time: 2026-12-25 09:01⏎⏎Cart: amounts are kept in cents, as integers, …</span></pre><div class="muted">fix: Keep dates and times out of the cached prefix: put them in the newest message, after the last cache breakpoint, and leave them there in later requests.</div></details><div class="miss">≈$0.1512 lost · a timestamp changed</div></td></tr>
+<tr id="r9"><td>9</td><td>09:01:25</td><td class=model title="claude-opus-5">claude-opus-5</td><td class="status hit">hit</td><td class=n>26,491</td><td class=n>971</td><td class=n>0</td><td class=n>$0.0199</td><td class=text>read 26,491 of 27,462 prompt tokens from the cache (#8&#x27;s entry)</td></tr>
+<tr id="r10"><td>10</td><td>09:02:07</td><td class=model title="claude-opus-5">claude-opus-5</td><td class="status miss">miss</td><td class=n>0</td><td class=n>33,676</td><td class=n>0</td><td class=n>$0.2110</td><td class=text><details><summary>a timestamp changed in <code>system[0]</code>, character 89 (compared with #9)</summary><pre><span class="del">- …ode of a web shop.⏎Current time: 2026-12-25 09:01⏎⏎Cart: amounts are kept in cents, as integers, …</span>
+<span class="add">+ …ode of a web shop.⏎Current time: 2026-12-25 09:02⏎⏎Cart: amounts are kept in cents, as integers, …</span></pre><div class="muted">fix: Keep dates and times out of the cached prefix: put them in the newest message, after the last cache breakpoint, and leave them there in later requests.</div></details><div class="miss">≈$0.1579 lost · a timestamp changed</div></td></tr>
+<tr id="r11"><td>11</td><td>09:02:30</td><td class=model title="claude-opus-5">claude-opus-5</td><td class="status hit">hit</td><td class=n>33,676</td><td class=n>1,005</td><td class=n>0</td><td class=n>$0.0238</td><td class=text>read 33,676 of 34,681 prompt tokens from the cache (#10&#x27;s entry)</td></tr>
+<tr id="r12"><td>12</td><td>09:14:25</td><td class=model title="claude-opus-5">claude-opus-5</td><td class="status miss">miss</td><td class=n>0</td><td class=n>34,736</td><td class=n>0</td><td class=n>$0.2178</td><td class=text><details><summary>the entry #11 cached expired: last used 11m 54s before this request, TTL 5m</summary><div class="muted">the prompt also changed: a timestamp changed in <code>system[0]</code>, character 88 (compared with #11)</div><div class="muted">Keep dates and times out of the cached prefix: put them in the newest message, after the last cache breakpoint, and leave them there in later requests.</div><div class="muted">fix: Keep requests that share this prefix less than the TTL apart; for 5-60 minute gaps use &quot;ttl&quot;: &quot;1h&quot;, or re-send the prompt with max_tokens: 0 shortly before the entry expires.</div></details><div class="miss">≈$0.1995 lost · cache entry expired between requests</div></td></tr>
+<tr id="r13"><td>13</td><td>09:14:46</td><td class=model title="claude-opus-5">claude-opus-5</td><td class="status hit">hit</td><td class=n>34,736</td><td class=n>4,769</td><td class=n>0</td><td class=n>$0.0478</td><td class=text>read 34,736 of 39,505 prompt tokens from the cache (#12&#x27;s entry)</td></tr>
+</table>
+<p class="muted">Generated by cachetap. This page quotes your prompts: share it only where they may go.</p>
+</main></body></html>
