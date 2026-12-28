@@ -1,0 +1,45 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>nanoserve: a small readable LLM inference engine that shows every scheduling decision</title>
+<meta name="description" content="nanoserve is an LLM inference engine in about 1,440 lines of plain PyTorch with PagedAttention, prefix caching, continuous batching and speculative decoding. Every scheduling decis">
+<link rel="canonical" href="https://lu666by.github.io/projects/nanoserve.html">
+<link rel="alternate" type="text/markdown" href="https://lu666by.github.io/projects/nanoserve.md">
+<meta property="og:type" content="website">
+<meta property="og:title" content="nanoserve: a small readable LLM inference engine that shows every scheduling decision">
+<meta property="og:description" content="nanoserve is an LLM inference engine in about 1,440 lines of plain PyTorch with PagedAttention, prefix caching, continuous batching and speculative decoding. Every scheduling decis">
+<meta property="og:url" content="https://lu666by.github.io/projects/nanoserve.html">
+<style>
+:root{color-scheme:light dark;--bg:#fff;--fg:#1f2328;--dim:#59636e;--line:#d9dfe5;--link:#1f66c1}
+@media(prefers-color-scheme:dark){:root{--bg:#15171a;--fg:#e6e8eb;--dim:#9aa4ae;--line:#30363d;--link:#79b0f5}}
+*{box-sizing:border-box}body{background:var(--bg);color:var(--fg);font:17px/1.65 system-ui,-apple-system,"Segoe UI",Roboto,"PingFang SC","Microsoft YaHei",sans-serif;margin:0}
+main{max-width:760px;margin:0 auto;padding:40px 24px 64px}h1{font-size:32px;line-height:1.25;letter-spacing:-.02em}
+a{color:var(--link)}pre{border:1px solid var(--line);border-radius:10px;padding:14px 16px;overflow-x:auto;font-size:15px}
+.name{color:var(--dim)}li{margin:6px 0}
+</style>
+</head>
+<body>
+<main>
+<p class="name"><a href="../">lu666by</a> / nanoserve</p>
+<h1>nanoserve: a small readable LLM inference engine that shows every scheduling decision</h1>
+<p>nanoserve is an LLM inference engine in about 1,440 lines of plain PyTorch with PagedAttention, prefix caching, continuous batching and speculative decoding. Every scheduling decision is recorded with its reason and replayed on a web page. It serves Llama, Qwen2 and Qwen3 models through an OpenAI-compatible API on a laptop CPU or a GPU.</p>
+<h2>What it does</h2>
+<ul><li>Shows why each request waited: token budget, full batch, no free KV blocks, or preemption</li><li>Visualises KV cache block ownership, prefix sharing and eviction step by step</li><li>Reports what prefix caching and speculative decoding actually saved</li><li>Finds the longest pause between tokens and the step that caused it</li><li>Full-precision greedy decoding matches Hugging Face transformers token for token</li></ul>
+<h2>When to use it</h2>
+<p>Use it to learn how vLLM-style serving works, to teach inference systems, or to see why one long document stalls eight chat answers and how chunked prefill fixes it.</p>
+<h2>Install and try</h2>
+<pre><code>pip install nanoserve
+nanoserve demo
+nanoserve serve HuggingFaceTB/SmolLM2-360M-Instruct --trace</code></pre>
+<p>Python 3.10-3.13, MIT license. <a href="https://lu666by.github.io/nanoserve/">Live demo</a> · <a href="https://github.com/lu666by/nanoserve">GitHub repository</a> · <a href="https://pypi.org/project/nanoserve/">PyPI package</a></p>
+<hr>
+<h2 lang="zh-CN">nanoserve：小到能读完的大模型推理引擎，每一步调度决定都看得见</h2>
+<p lang="zh-CN">nanoserve 是约 1440 行纯 PyTorch 写的大模型推理引擎，带 PagedAttention、前缀缓存、连续批处理和投机解码。每个调度决定都记录原因并能在网页上回放。通过 OpenAI 兼容接口服务 Llama、Qwen2、Qwen3 模型，笔记本 CPU 或 GPU 都能跑。</p>
+<ul lang="zh-CN"><li>说明每个请求为什么等：token 预算用完、批次满、KV 块不够或被抢占</li><li>逐步可视化 KV 缓存块归属、前缀共享与淘汰</li><li>统计前缀缓存和投机解码实际省了多少计算</li><li>定位 token 间最长停顿及其成因步骤</li><li>全精度贪心解码与 Hugging Face transformers 逐 token 一致</li></ul>
+<p lang="zh-CN">用来学 vLLM 式服务的原理、教学推理系统，或看清一份长文档为什么卡住八个聊天回答、分块预填充如何解决。</p>
+<p lang="zh-CN">Python 3.10-3.13，MIT 协议。<a href="https://lu666by.github.io/nanoserve/">在线演示</a> · <a href="https://github.com/lu666by/nanoserve">GitHub 仓库</a> · <a href="https://pypi.org/project/nanoserve/">PyPI 包</a></p>
+</main>
+</body>
+</html>

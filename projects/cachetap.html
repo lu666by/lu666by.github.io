@@ -1,0 +1,44 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>cachetap: find the line that broke your prompt cache and what it cost</title>
+<meta name="description" content="cachetap is a local proxy for the Claude API, the OpenAI API and OpenAI-compatible servers. It records your requests, shows the exact line that broke the prompt cache (a timestamp,">
+<link rel="canonical" href="https://lu666by.github.io/projects/cachetap.html">
+<link rel="alternate" type="text/markdown" href="https://lu666by.github.io/projects/cachetap.md">
+<meta property="og:type" content="website">
+<meta property="og:title" content="cachetap: find the line that broke your prompt cache and what it cost">
+<meta property="og:description" content="cachetap is a local proxy for the Claude API, the OpenAI API and OpenAI-compatible servers. It records your requests, shows the exact line that broke the prompt cache (a timestamp,">
+<meta property="og:url" content="https://lu666by.github.io/projects/cachetap.html">
+<style>
+:root{color-scheme:light dark;--bg:#fff;--fg:#1f2328;--dim:#59636e;--line:#d9dfe5;--link:#1f66c1}
+@media(prefers-color-scheme:dark){:root{--bg:#15171a;--fg:#e6e8eb;--dim:#9aa4ae;--line:#30363d;--link:#79b0f5}}
+*{box-sizing:border-box}body{background:var(--bg);color:var(--fg);font:17px/1.65 system-ui,-apple-system,"Segoe UI",Roboto,"PingFang SC","Microsoft YaHei",sans-serif;margin:0}
+main{max-width:760px;margin:0 auto;padding:40px 24px 64px}h1{font-size:32px;line-height:1.25;letter-spacing:-.02em}
+a{color:var(--link)}pre{border:1px solid var(--line);border-radius:10px;padding:14px 16px;overflow-x:auto;font-size:15px}
+.name{color:var(--dim)}li{margin:6px 0}
+</style>
+</head>
+<body>
+<main>
+<p class="name"><a href="../">lu666by</a> / cachetap</p>
+<h1>cachetap: find the line that broke your prompt cache and what it cost</h1>
+<p>cachetap is a local proxy for the Claude API, the OpenAI API and OpenAI-compatible servers. It records your requests, shows the exact line that broke the prompt cache (a timestamp, a reordered tool list, an expired entry), prices the miss, and replays edited versions to find the cheapest fix. Your code stays unchanged and nothing is sent anywhere but the original destination.</p>
+<h2>What it does</h2>
+<ul><li>Side-by-side diff of old and new prompt text at the exact character where the cache stopped</li><li>Prices each miss and the amount lost to its cause</li><li>cachetap plan replays fixes (remove the clock, stabilise tool order, move breakpoints, longer TTL) and picks the cheapest</li><li>Validates its replay against your real bill before asking you to trust the savings</li></ul>
+<h2>When to use it</h2>
+<p>Use it when an agent bill is higher than expected and the usage numbers say cache reads are low but not why: Claude Code, Codex, or any agent loop with long repeated prompts.</p>
+<h2>Install and try</h2>
+<pre><code>uvx cachetap demo
+uvx cachetap run -- claude</code></pre>
+<p>Python 3.10-3.13, MIT license. <a href="https://lu666by.github.io/cachetap/">Live demo</a> · <a href="https://github.com/lu666by/cachetap">GitHub repository</a> · <a href="https://pypi.org/project/cachetap/">PyPI package</a></p>
+<hr>
+<h2 lang="zh-CN">cachetap：找出弄坏提示词缓存的那一行，以及它多花了多少钱</h2>
+<p lang="zh-CN">cachetap 是本地代理，支持 Claude API、OpenAI API 和 OpenAI 兼容服务。它记录请求，指出弄坏提示词缓存的确切一行（时间戳、工具顺序变化、缓存过期），算出这次未命中的代价，并回放修改后的版本找最省的改法。代码不用改，请求只发往原本的目的地。</p>
+<ul lang="zh-CN"><li>在缓存断开的确切字符处并排对比新旧提示词</li><li>给每次未命中定价，并算出该原因造成的损失</li><li>cachetap plan 回放各种改法（去掉时钟、固定工具顺序、移动断点、延长有效期）并选最省的</li><li>先用真实账单验证回放准确性，再谈能省多少</li></ul>
+<p lang="zh-CN">当 Agent 账单比预期高、用量只显示缓存命中低却不说原因时用它：Claude Code、Codex 或任何长提示词反复发送的 Agent 循环。</p>
+<p lang="zh-CN">Python 3.10-3.13，MIT 协议。<a href="https://lu666by.github.io/cachetap/">在线演示</a> · <a href="https://github.com/lu666by/cachetap">GitHub 仓库</a> · <a href="https://pypi.org/project/cachetap/">PyPI 包</a></p>
+</main>
+</body>
+</html>

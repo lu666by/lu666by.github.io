@@ -1,0 +1,44 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>whichmodel: check whether an LLM API really serves the model it claims</title>
+<meta name="description" content="whichmodel audits an LLM API endpoint: it sends a few hundred short prompts and compares the answers, token counting, hidden billed tokens, cache behaviour and long-prompt handling">
+<link rel="canonical" href="https://lu666by.github.io/projects/whichmodel.html">
+<link rel="alternate" type="text/markdown" href="https://lu666by.github.io/projects/whichmodel.md">
+<meta property="og:type" content="website">
+<meta property="og:title" content="whichmodel: check whether an LLM API really serves the model it claims">
+<meta property="og:description" content="whichmodel audits an LLM API endpoint: it sends a few hundred short prompts and compares the answers, token counting, hidden billed tokens, cache behaviour and long-prompt handling">
+<meta property="og:url" content="https://lu666by.github.io/projects/whichmodel.html">
+<style>
+:root{color-scheme:light dark;--bg:#fff;--fg:#1f2328;--dim:#59636e;--line:#d9dfe5;--link:#1f66c1}
+@media(prefers-color-scheme:dark){:root{--bg:#15171a;--fg:#e6e8eb;--dim:#9aa4ae;--line:#30363d;--link:#79b0f5}}
+*{box-sizing:border-box}body{background:var(--bg);color:var(--fg);font:17px/1.65 system-ui,-apple-system,"Segoe UI",Roboto,"PingFang SC","Microsoft YaHei",sans-serif;margin:0}
+main{max-width:760px;margin:0 auto;padding:40px 24px 64px}h1{font-size:32px;line-height:1.25;letter-spacing:-.02em}
+a{color:var(--link)}pre{border:1px solid var(--line);border-radius:10px;padding:14px 16px;overflow-x:auto;font-size:15px}
+.name{color:var(--dim)}li{margin:6px 0}
+</style>
+</head>
+<body>
+<main>
+<p class="name"><a href="../">lu666by</a> / whichmodel</p>
+<h1>whichmodel: check whether an LLM API really serves the model it claims</h1>
+<p>whichmodel audits an LLM API endpoint: it sends a few hundred short prompts and compares the answers, token counting, hidden billed tokens, cache behaviour and long-prompt handling against the real model, then gives a one-sentence verdict with the evidence. It runs locally; your key goes only to the endpoint being tested.</p>
+<h2>What it does</h2>
+<ul><li>Detects a cheaper model served behind an expensive name</li><li>Finds hidden prompt tokens added to every bill</li><li>Checks whether prompt caching actually works and whether long prompts are truncated</li><li>Knows 167 public models by their answers (July 2026), so no reference key is needed for those; reference files, official keys or local weights give firmer verdicts</li><li>Speaks OpenAI-compatible, Anthropic and Responses API formats; reports in English or Chinese</li></ul>
+<h2>When to use it</h2>
+<p>Use it when you buy model access from a reseller or relay and want evidence, not trust: before paying, after a suspicious quality drop, or to check whether several model names on one endpoint are actually different models.</p>
+<h2>Install and try</h2>
+<pre><code>uvx whichmodel demo
+uvx whichmodel audit --base-url https://relay.example/v1 --model claude-opus-4-8 --api-key-env RELAY_KEY --html report.html</code></pre>
+<p>Python 3.10-3.13, MIT license. <a href="https://lu666by.github.io/whichmodel/">Live demo</a> · <a href="https://github.com/lu666by/whichmodel">GitHub repository</a> · <a href="https://pypi.org/project/whichmodel/">PyPI package</a></p>
+<hr>
+<h2 lang="zh-CN">whichmodel：查一个大模型 API 背后到底是不是它声称的模型</h2>
+<p lang="zh-CN">whichmodel 审计大模型 API 接口：发几百个短问题，把回答习惯、token 计数、隐藏计费、缓存行为和长提示词处理与真模型对比，给出一句话结论和证据。全部在本地运行，密钥只发给被测接口。</p>
+<ul lang="zh-CN"><li>识别贵价名字背后实际跑的便宜模型</li><li>找出每次请求被多收的隐藏提示词 token</li><li>检查提示词缓存是否真生效、长提示词是否被截断</li><li>内置 167 个公开模型的回答特征（2026 年 7 月），这些模型无需对照密钥；也可用对照文件、官方密钥或本地权重加强结论</li><li>支持 OpenAI 兼容、Anthropic 和 Responses 三种接口格式；报告可出英文或中文</li></ul>
+<p lang="zh-CN">从转售商或中转站买模型时用它拿证据：付费前、质量可疑下降后，或核对同一接口上几个模型名是不是同一个模型。</p>
+<p lang="zh-CN">Python 3.10-3.13，MIT 协议。<a href="https://lu666by.github.io/whichmodel/zh.html">在线演示</a> · <a href="https://github.com/lu666by/whichmodel">GitHub 仓库</a> · <a href="https://pypi.org/project/whichmodel/">PyPI 包</a></p>
+</main>
+</body>
+</html>
