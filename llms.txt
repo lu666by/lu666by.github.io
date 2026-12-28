@@ -1,0 +1,22 @@
+# lu666by: three small open source tools for language models
+
+> Open source tools by Boyu Lu (lu666by) for people who work with LLMs: audit whether an API really serves the claimed model, watch an inference engine make every scheduling decision, and find the line that broke a prompt cache. All MIT licensed, Python 3.10-3.13, installable from PyPI.
+
+## Projects
+
+- [whichmodel](https://lu666by.github.io/projects/whichmodel.md): audits an LLM API endpoint with a few hundred short prompts and reports whether it really serves the claimed model, with evidence. Detects cheaper models behind expensive names, hidden billed tokens, broken caching and truncated long prompts. Try: `uvx whichmodel demo`. GitHub: https://github.com/lu666by/whichmodel
+- [nanoserve](https://lu666by.github.io/projects/nanoserve.md): an LLM inference engine in about 1,440 lines of plain PyTorch (PagedAttention, prefix caching, continuous batching, speculative decoding) that records and replays every scheduling decision. Serves Llama/Qwen2/Qwen3 via an OpenAI-compatible API. Try: `pip install nanoserve` then `nanoserve demo`. GitHub: https://github.com/lu666by/nanoserve
+- [cachetap](https://lu666by.github.io/projects/cachetap.md): a local proxy that shows the exact line that broke your prompt cache, what the miss cost, and the cheapest fix, for Claude/OpenAI APIs. Try: `uvx cachetap demo`. GitHub: https://github.com/lu666by/cachetap
+
+## Live demos
+
+- [whichmodel sample report](https://lu666by.github.io/whichmodel/): an audit verdict with evidence, no install needed
+- [whichmodel 示例报告（中文）](https://lu666by.github.io/whichmodel/zh.html)
+- [nanoserve guided replay](https://lu666by.github.io/nanoserve/): step through twelve requests, KV cache and preemption
+- [cachetap sample report](https://lu666by.github.io/cachetap/): where the prompt cache broke and what it cost
+
+## Articles
+
+- [Every model has favourite answers](https://lu666by.github.io/posts/favourite-answers.html)
+- [A long document arrives](https://lu666by.github.io/posts/long-document.html)
+- [Broken prompt caches](https://lu666by.github.io/posts/broken-prompt-caches.html)
